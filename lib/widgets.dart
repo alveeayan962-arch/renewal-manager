@@ -1,0 +1,869 @@
+import 'package:flutter/material.dart';
+
+import 'config.dart';
+import 'db.dart';
+import 'forms.dart';
+import 'screens/accounts.dart';
+import 'screens/customers.dart';
+import 'screens/dues.dart';
+import 'screens/settings.dart';
+import 'utils.dart';
+
+const Color whatsappGreen = Color(0xFF25D366);
+
+/// Loads data and reloads it whenever [dataVersion] changes.
+class DataView<T> extends StatefulWidget {
+  const DataView({super.key, required this.load, required this.builder, this.page = false});
+
+  final Future<T> Function() load;
+  final Widget Function(BuildContext context, T data) builder;
+  final bool page;
+
+  @override
+  State<DataView<T>> createState() => _DataViewState<T>();
+}
+
+class _DataViewState<T> extends State<DataView<T>> {
+  T? _data;
+  bool _loaded = false;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    dataVersion.addListener(_reload);
+    _reload();
+  }
+
+  @override
+  void dispose() {
+    dataVersion.removeListener(_reload);
+    super.dispose();
+  }
+
+  Future<void> _reload() async {
+    try {
+      final d = await widget.load();
+      if (!mounted) return;
+      setState(() {
+        _data = d;
+        _loaded = true;
+        _error = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e;
+        _loaded = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget? simple;
+    if (_error != null) {
+      simple = Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text('Something went wrong:\n$_error', textAlign: TextAlign.center),
+        ),
+      );
+    } else if (!_loaded) {
+      simple = const Center(child: CircularProgressIndicator());
+    }
+    if (simple != null) return widget.page ? Scaffold(appBar: AppBar(), body: simple) : simple;
+    return widget.builder(context, _data as T);
+  }
+}
+
+class StatusChip extends StatelessWidget {
+  const StatusChip(this.text, this.color, {super.key});
+
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(text, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600)),
+    );
+  }
+}
+
+StatusChip expiryChip(DateTime d) {
+  final n = daysLeft(d);
+  return StatusChip(expiryText(n), expiryColor(n));
+}
+
+StatusChip dueChip(Due d) {
+  if (!d.isOpen) return const StatusChip('Fully paid', Colors.green);
+  final promised = d.promised;
+  if (promised == null) return StatusChip('${money(d.remaining)} due · no date', Colors.orange);
+  final n = daysLeft(promised);
+  return StatusChip('${money(d.remaining)} · ${dueText(n)}', expiryColor(n));
+}
+
+class SectionTitle extends StatelessWidget {
+  const SectionTitle(this.text, {super.key, this.count});
+
+  final String text;
+  final int? count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 6),
+      child: Text(
+        count == null ? text : '$text ($count)',
+        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              color: Theme.of(context).colorScheme.primary,
+              fontWeight: FontWeight.bold,
+            ),
+      ),
+    );
+  }
+}
+
+class EmptyView extends StatelessWidget {
+  const EmptyView(this.text, {super.key, this.icon = Icons.inbox_outlined});
+
+  final String text;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 48),
+      child: Column(
+        children: [
+          Icon(icon, size: 56, color: Theme.of(context).colorScheme.outline),
+          const SizedBox(height: 12),
+          Text(text, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyLarge),
+        ],
+      ),
+    );
+  }
+}
+
+class FieldLabel extends StatelessWidget {
+  const FieldLabel(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 18, bottom: 8),
+      child: Text(text, style: Theme.of(context).textTheme.labelLarge),
+    );
+  }
+}
+
+class ChoiceWrap extends StatelessWidget {
+  const ChoiceWrap({super.key, required this.options, required this.selected, required this.onSelected});
+
+  final List<String> options;
+  final String? selected;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      children: [
+        for (final o in options)
+          ChoiceChip(label: Text(o), selected: o == selected, onSelected: (_) => onSelected(o)),
+      ],
+    );
+  }
+}
+
+class DateField extends StatelessWidget {
+  const DateField({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+    this.allowClear = false,
+  });
+
+  final String label;
+  final DateTime? value;
+  final ValueChanged<DateTime?> onChanged;
+  final bool allowClear;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(4),
+      onTap: () async {
+        final d = await pickDate(context, value);
+        if (d != null) onChanged(d);
+      },
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(),
+          suffixIcon: allowClear && value != null
+              ? IconButton(icon: const Icon(Icons.clear), onPressed: () => onChanged(null))
+              : const Icon(Icons.calendar_today_outlined),
+        ),
+        child: Text(value == null ? 'Not set' : fmtDate(value)),
+      ),
+    );
+  }
+}
+
+class PickerTile extends StatelessWidget {
+  const PickerTile({super.key, required this.text, required this.icon, this.onTap});
+
+  final String text;
+  final IconData icon;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: ListTile(
+        leading: Icon(icon),
+        title: Text(text),
+        trailing: onTap == null ? null : const Icon(Icons.chevron_right),
+        onTap: onTap,
+      ),
+    );
+  }
+}
+
+Widget settingsButton(BuildContext context) => IconButton(
+      tooltip: 'Settings',
+      icon: const Icon(Icons.settings_outlined),
+      onPressed: () =>
+          Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsPage())),
+    );
+
+Future<T?> push<T>(BuildContext context, Widget page) =>
+    Navigator.push<T>(context, MaterialPageRoute(builder: (_) => page));
+
+void openCustomer(BuildContext context, int id) => push<void>(context, CustomerPage(id: id));
+
+Future<void> showAddMenu(BuildContext context) async {
+  await showModalBottomSheet<void>(
+    context: context,
+    useSafeArea: true,
+    builder: (c) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(height: 8),
+          ListTile(
+            leading: const Icon(Icons.shopping_bag_outlined),
+            title: const Text('New sale'),
+            subtitle: const Text('A customer bought a subscription'),
+            onTap: () {
+              Navigator.pop(c);
+              push<void>(context, const SaleForm());
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.person_add_alt_1_outlined),
+            title: const Text('New customer'),
+            onTap: () {
+              Navigator.pop(c);
+              push<void>(context, const CustomerForm());
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.payments_outlined),
+            title: const Text('New due'),
+            subtitle: const Text('Money a customer will pay later'),
+            onTap: () {
+              Navigator.pop(c);
+              push<void>(context, const DueForm());
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.manage_accounts_outlined),
+            title: const Text('New shared account'),
+            subtitle: const Text('Netflix, ChatGPT, QuillBot...'),
+            onTap: () {
+              Navigator.pop(c);
+              push<void>(context, const AccountForm());
+            },
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    ),
+  );
+}
+
+// ---------- Messages ----------
+Future<void> sendRenewMessage(BuildContext context, Sub s) => openWhatsApp(
+      context,
+      s.phone,
+      fillTemplate(cfg.tplRenew, {
+        'name': s.customerName,
+        'product': s.product,
+        'date': fmtDate(s.expiry),
+        'price': money(s.price),
+        'profile': s.profileName,
+        'login': s.accountLogin,
+        'password': s.accountPassword,
+      }),
+    );
+
+Future<void> sendDueMessage(BuildContext context, Due d) => openWhatsApp(
+      context,
+      d.phone,
+      fillTemplate(cfg.tplDue, {
+        'name': d.customerName,
+        'product': d.title,
+        'amount': money(d.remaining),
+        'price': money(d.total),
+        'date': fmtDate(d.promised),
+      }),
+    );
+
+// ---------- Subscription tile ----------
+class SubTile extends StatelessWidget {
+  const SubTile(this.s, {super.key, this.showCustomer = true});
+
+  final Sub s;
+  final bool showCustomer;
+
+  @override
+  Widget build(BuildContext context) {
+    final line2 = <String>[if (showCustomer) s.product, if (s.place.isNotEmpty) s.place].join(' · ');
+    return ListTile(
+      isThreeLine: true,
+      contentPadding: const EdgeInsets.only(left: 16, right: 4),
+      title: Text(showCustomer ? s.customerName : s.product,
+          maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (line2.isNotEmpty) Text(line2, maxLines: 1, overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 4),
+          s.active
+              ? expiryChip(s.expiry)
+              : StatusChip('Stopped · ended ${fmtDate(s.expiry)}', Colors.grey),
+        ],
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: 'Send renew message',
+            icon: const Icon(Icons.chat, color: whatsappGreen),
+            onPressed: () => sendRenewMessage(context, s),
+          ),
+          PopupMenuButton<String>(
+            onSelected: (v) => _action(context, v),
+            itemBuilder: (_) => [
+              PopupMenuItem(value: 'renew', child: Text(s.active ? 'Renewed' : 'Renew again')),
+              const PopupMenuItem(value: 'edit', child: Text('Edit')),
+              if (s.active) const PopupMenuItem(value: 'stop', child: Text('Stop (not renewing)')),
+              if (showCustomer) const PopupMenuItem(value: 'customer', child: Text('Open customer')),
+              const PopupMenuItem(value: 'delete', child: Text('Delete')),
+            ],
+          ),
+        ],
+      ),
+      onTap: () => showCustomer
+          ? openCustomer(context, s.customerId)
+          : push<void>(context, SaleForm(sub: s)),
+    );
+  }
+
+  Future<void> _action(BuildContext context, String v) async {
+    switch (v) {
+      case 'renew':
+        await showRenewSheet(context, s);
+        break;
+      case 'edit':
+        await push<void>(context, SaleForm(sub: s));
+        break;
+      case 'stop':
+        if (await confirm(context, 'Stop this subscription?',
+            '${s.customerName} – ${s.product} will be removed from reminders. You can renew it again later.',
+            yes: 'Stop')) {
+          await DB.setSubActive(s.id!, false);
+          dataChanged();
+        }
+        break;
+      case 'customer':
+        openCustomer(context, s.customerId);
+        break;
+      case 'delete':
+        if (await confirm(context, 'Delete subscription?',
+            'Delete ${s.product} of ${s.customerName}? This cannot be undone.')) {
+          await DB.deleteSub(s.id!);
+          dataChanged();
+        }
+        break;
+    }
+  }
+}
+
+// ---------- Due tile ----------
+class DueTile extends StatelessWidget {
+  const DueTile(this.d, {super.key, this.showCustomer = true});
+
+  final Due d;
+  final bool showCustomer;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = showCustomer ? d.customerName : (d.title.isEmpty ? 'Due' : d.title);
+    final what = showCustomer && d.title.isNotEmpty ? '${d.title} · ' : '';
+    return ListTile(
+      isThreeLine: true,
+      contentPadding: const EdgeInsets.only(left: 16, right: 4),
+      title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('${what}Paid ${money(d.paid)} of ${money(d.total)}',
+              maxLines: 1, overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 4),
+          dueChip(d),
+        ],
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (d.isOpen)
+            IconButton(
+              tooltip: 'Send payment reminder',
+              icon: const Icon(Icons.chat, color: whatsappGreen),
+              onPressed: () => sendDueMessage(context, d),
+            ),
+          PopupMenuButton<String>(
+            onSelected: (v) => _action(context, v),
+            itemBuilder: (_) => [
+              if (d.isOpen) const PopupMenuItem(value: 'pay', child: Text('Add payment')),
+              const PopupMenuItem(value: 'open', child: Text('Details')),
+              const PopupMenuItem(value: 'edit', child: Text('Edit')),
+              if (showCustomer) const PopupMenuItem(value: 'customer', child: Text('Open customer')),
+              const PopupMenuItem(value: 'delete', child: Text('Delete')),
+            ],
+          ),
+        ],
+      ),
+      onTap: () => push<void>(context, DuePage(id: d.id!)),
+    );
+  }
+
+  Future<void> _action(BuildContext context, String v) async {
+    switch (v) {
+      case 'pay':
+        await showPaymentSheet(context, d);
+        break;
+      case 'open':
+        await push<void>(context, DuePage(id: d.id!));
+        break;
+      case 'edit':
+        await push<void>(context, DueForm(due: d));
+        break;
+      case 'customer':
+        openCustomer(context, d.customerId);
+        break;
+      case 'delete':
+        if (await confirm(context, 'Delete due?',
+            'Delete this due of ${d.customerName} and its payments?')) {
+          await DB.deleteDue(d.id!);
+          dataChanged();
+        }
+        break;
+    }
+  }
+}
+
+// ---------- Account tile ----------
+class AccountTile extends StatelessWidget {
+  const AccountTile(this.a, {super.key});
+
+  final Account a;
+
+  @override
+  Widget build(BuildContext context) {
+    final cap = a.capacity;
+    final usage = cap > 0 ? '${a.users} of $cap spots used' : '${a.users} users';
+    return ListTile(
+      leading: CircleAvatar(child: Text(a.service.isEmpty ? '?' : a.service[0].toUpperCase())),
+      title: Text(a.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('$usage · ${a.profileCount} profiles'),
+          if (a.expiry != null) ...[const SizedBox(height: 4), expiryChip(a.expiry!)],
+        ],
+      ),
+      isThreeLine: a.expiry != null,
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => push<void>(context, AccountPage(id: a.id!)),
+    );
+  }
+}
+
+// ---------- Renew sheet ----------
+Future<void> showRenewSheet(BuildContext context, Sub s) async {
+  final ok = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => RenewSheet(sub: s),
+  );
+  if (ok == true && context.mounted) toast(context, 'Renewed');
+}
+
+class RenewSheet extends StatefulWidget {
+  const RenewSheet({super.key, required this.sub});
+
+  final Sub sub;
+
+  @override
+  State<RenewSheet> createState() => _RenewSheetState();
+}
+
+class _RenewSheetState extends State<RenewSheet> {
+  late bool fromToday;
+  String? duration;
+  late DateTime newExpiry;
+  final price = TextEditingController();
+  bool paid = true;
+  DateTime? promised;
+  bool saving = false;
+
+  Sub get s => widget.sub;
+
+  @override
+  void initState() {
+    super.initState();
+    fromToday = daysLeft(s.expiry) < -3;
+    for (final d in cfg.durations) {
+      if (applyDuration(s.start, d) == s.expiry) {
+        duration = d;
+        break;
+      }
+    }
+    duration ??= cfg.durations.contains('1 month')
+        ? '1 month'
+        : (cfg.durations.isNotEmpty ? cfg.durations.first : null);
+    price.text = numText(s.price);
+    _recalc();
+  }
+
+  @override
+  void dispose() {
+    price.dispose();
+    super.dispose();
+  }
+
+  void _recalc() {
+    final base = fromToday ? today() : s.expiry;
+    final d = duration;
+    newExpiry = (d == null ? null : applyDuration(base, d)) ?? DateTime(base.year, base.month + 1, base.day);
+  }
+
+  Future<void> _save() async {
+    setState(() => saving = true);
+    final p = parseNum(price.text);
+    await DB.renewSub(s, newExpiry, p);
+    if (!paid && p > 0) {
+      await DB.saveDue(Due(
+        customerId: s.customerId,
+        title: '${s.product} renewal',
+        total: p,
+        promised: promised,
+        created: today(),
+      ));
+    }
+    dataChanged();
+    if (mounted) Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Renew ${s.customerName}', style: Theme.of(context).textTheme.titleLarge),
+            Text('${s.product} · now ends ${fmtDate(s.expiry)}'),
+            const FieldLabel('Start the new period from'),
+            ChoiceWrap(
+              options: const ['Old expiry date', 'Today'],
+              selected: fromToday ? 'Today' : 'Old expiry date',
+              onSelected: (v) => setState(() {
+                fromToday = v == 'Today';
+                _recalc();
+              }),
+            ),
+            const FieldLabel('How long'),
+            ChoiceWrap(
+              options: cfg.durations,
+              selected: duration,
+              onSelected: (v) => setState(() {
+                duration = v;
+                _recalc();
+              }),
+            ),
+            const SizedBox(height: 14),
+            DateField(
+              label: 'New expiry date',
+              value: newExpiry,
+              onChanged: (d) {
+                if (d != null) {
+                  setState(() {
+                    newExpiry = d;
+                    duration = null;
+                  });
+                }
+              },
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: price,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Price', border: OutlineInputBorder()),
+            ),
+            const FieldLabel('Payment'),
+            ChoiceWrap(
+              options: const ['Paid', 'Not paid yet'],
+              selected: paid ? 'Paid' : 'Not paid yet',
+              onSelected: (v) => setState(() => paid = v == 'Paid'),
+            ),
+            if (!paid) ...[
+              const SizedBox(height: 12),
+              DateField(
+                label: 'Will pay on',
+                value: promised,
+                allowClear: true,
+                onChanged: (d) => setState(() => promised = d),
+              ),
+            ],
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: FilledButton(
+                onPressed: saving ? null : _save,
+                child: const Text('Save renewal'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------- Payment sheet ----------
+Future<void> showPaymentSheet(BuildContext context, Due d) async {
+  final ok = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => PaymentSheet(due: d),
+  );
+  if (ok == true && context.mounted) toast(context, 'Payment saved');
+}
+
+class PaymentSheet extends StatefulWidget {
+  const PaymentSheet({super.key, required this.due});
+
+  final Due due;
+
+  @override
+  State<PaymentSheet> createState() => _PaymentSheetState();
+}
+
+class _PaymentSheetState extends State<PaymentSheet> {
+  final amount = TextEditingController();
+  String? method;
+  DateTime date = today();
+
+  @override
+  void initState() {
+    super.initState();
+    amount.text = numText(widget.due.remaining);
+    method = cfg.methods.isNotEmpty ? cfg.methods.first : null;
+  }
+
+  @override
+  void dispose() {
+    amount.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final a = parseNum(amount.text);
+    if (a <= 0) {
+      toast(context, 'Enter an amount');
+      return;
+    }
+    await DB.addPayment(Payment(dueId: widget.due.id!, amount: a, method: method ?? '', date: date));
+    dataChanged();
+    if (mounted) Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = widget.due;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Payment from ${d.customerName}', style: Theme.of(context).textTheme.titleLarge),
+            Text('Still due: ${money(d.remaining)} of ${money(d.total)}'),
+            const SizedBox(height: 16),
+            TextField(
+              controller: amount,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Amount received', border: OutlineInputBorder()),
+            ),
+            const FieldLabel('Paid by'),
+            ChoiceWrap(options: cfg.methods, selected: method, onSelected: (v) => setState(() => method = v)),
+            const SizedBox(height: 14),
+            DateField(label: 'Date', value: date, onChanged: (v) => setState(() => date = v ?? date)),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: FilledButton(onPressed: _save, child: const Text('Save payment')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------- Pickers ----------
+Future<Customer?> pickCustomer(BuildContext context) => showModalBottomSheet<Customer>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => const _CustomerPicker(),
+    );
+
+class _CustomerPicker extends StatefulWidget {
+  const _CustomerPicker();
+
+  @override
+  State<_CustomerPicker> createState() => _CustomerPickerState();
+}
+
+class _CustomerPickerState extends State<_CustomerPicker> {
+  List<Customer> all = [];
+  String q = '';
+
+  @override
+  void initState() {
+    super.initState();
+    DB.customers().then((v) {
+      if (mounted) setState(() => all = v);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ql = q.toLowerCase();
+    final list = all
+        .where((c) => ql.isEmpty || c.name.toLowerCase().contains(ql) || c.phone.contains(ql))
+        .toList();
+    return SizedBox(
+      height: MediaQuery.of(context).size.height * 0.85,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: TextField(
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                hintText: 'Search name or number',
+                border: OutlineInputBorder(),
+              ),
+              onChanged: (v) => setState(() => q = v),
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.person_add_alt_1),
+            title: const Text('New customer'),
+            onTap: () async {
+              final id = await push<int>(context, CustomerForm(initialName: q));
+              if (id == null) return;
+              final c = await DB.customer(id);
+              if (!mounted) return;
+              Navigator.pop(context, c);
+            },
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: ListView.builder(
+              itemCount: list.length,
+              itemBuilder: (_, i) {
+                final c = list[i];
+                return ListTile(
+                  leading: CircleAvatar(child: Text(c.name.isEmpty ? '?' : c.name[0].toUpperCase())),
+                  title: Text(c.name),
+                  subtitle: c.phone.isEmpty ? null : Text(c.phone),
+                  onTap: () => Navigator.pop(context, c),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Returns the chosen account id, 0 for "no account", or null if cancelled.
+Future<int?> pickAccountId(BuildContext context) async {
+  final accounts = await DB.accounts();
+  if (!context.mounted) return null;
+  return showModalBottomSheet<int>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (c) => SizedBox(
+      height: MediaQuery.of(c).size.height * 0.7,
+      child: ListView(
+        children: [
+          const SectionTitle('Choose shared account'),
+          ListTile(
+            leading: const Icon(Icons.block),
+            title: const Text('No shared account'),
+            onTap: () => Navigator.pop(c, 0),
+          ),
+          for (final a in accounts)
+            ListTile(
+              leading: CircleAvatar(child: Text(a.service.isEmpty ? '?' : a.service[0].toUpperCase())),
+              title: Text(a.title),
+              subtitle: Text(a.capacity > 0 ? '${a.users} of ${a.capacity} spots used' : '${a.users} users'),
+              onTap: () => Navigator.pop(c, a.id),
+            ),
+        ],
+      ),
+    ),
+  );
+}
