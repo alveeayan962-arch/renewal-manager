@@ -30,6 +30,7 @@ jobs:
           flutter create --org com.fani --project-name renewal_manager --platforms android .
           rm -rf test
           python3 tool/patch_android.py > /dev/null
+          grep -q USE_EXACT_ALARM android/app/src/main/AndroidManifest.xml
 
       - name: Get packages
         run: flutter pub get
