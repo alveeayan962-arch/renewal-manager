@@ -31,12 +31,20 @@ class RenewalApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Renewals',
-      debugShowCheckedModeBanner: false,
-      theme: _theme(Brightness.light),
-      darkTheme: _theme(Brightness.dark),
-      home: const Shell(),
+    return ValueListenableBuilder<int>(
+      valueListenable: themeVersion,
+      builder: (context, _, __) => MaterialApp(
+        title: 'Renewals',
+        debugShowCheckedModeBanner: false,
+        theme: _theme(Brightness.light),
+        darkTheme: _theme(Brightness.dark),
+        themeMode: switch (cfg.themeMode) {
+          'light' => ThemeMode.light,
+          'dark' => ThemeMode.dark,
+          _ => ThemeMode.system,
+        },
+        home: const Shell(),
+      ),
     );
   }
 }

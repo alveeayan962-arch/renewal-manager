@@ -3,7 +3,10 @@ import 'package:flutter/material.dart';
 import '../config.dart';
 import '../db.dart';
 import '../utils.dart';
+import '../forms.dart';
 import '../widgets.dart';
+import 'help.dart';
+import 'settings.dart';
 
 class _HomeData {
   _HomeData(this.subs, this.dues, this.accounts);
@@ -21,7 +24,14 @@ class HomeTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Renewals'), actions: [settingsButton(context)]),
+      appBar: AppBar(title: const Text('Renewals'), actions: [
+        IconButton(
+          tooltip: 'How to use',
+          icon: const Icon(Icons.help_outline),
+          onPressed: () => push<void>(context, const HelpPage()),
+        ),
+        settingsButton(context),
+      ]),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => showAddMenu(context),
         icon: const Icon(Icons.add),
@@ -79,7 +89,9 @@ class HomeTab extends StatelessWidget {
             ],
           ),
         ),
-        if (nothing)
+        if (d.subs.isEmpty && d.accounts.isEmpty)
+          const _GettingStarted()
+        else if (nothing)
           const EmptyView('All clear! Nothing expires in the next 7 days.',
               icon: Icons.check_circle_outline),
         ...section('Expired – not renewed yet', expired),
@@ -129,6 +141,39 @@ class _Stat extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+
+class _GettingStarted extends StatelessWidget {
+  const _GettingStarted();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget step(int n, String title, String sub, VoidCallback onTap) => Card(
+          margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          child: ListTile(
+            leading: CircleAvatar(child: Text('$n')),
+            title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text(sub),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: onTap,
+          ),
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionTitle('Start here'),
+        step(1, 'Set up your phone', 'So reminders ring with sound',
+            () => push<void>(context, const SetupGuidePage())),
+        step(2, 'Add a shared account', 'Netflix, ChatGPT, QuillBot...',
+            () => push<void>(context, const AccountForm())),
+        step(3, 'Add a customer sale', 'Who bought what, until when',
+            () => push<void>(context, const SaleForm())),
+        step(4, 'Read the short guide', 'How to use the app in 5 steps',
+            () => push<void>(context, const HelpPage())),
+      ],
     );
   }
 }

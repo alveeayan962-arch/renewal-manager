@@ -1,4 +1,4 @@
-import 'dart:typed_data';
+import 'dart:ui' show Color;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -10,10 +10,11 @@ import 'db.dart';
 import 'utils.dart';
 
 class _Item {
-  _Item(this.time, this.title, this.body);
+  _Item(this.time, this.title, this.body, this.who);
   final DateTime time;
   final String title;
   final String body;
+  final String who;
 }
 
 /// Plans all reminders ahead of time with exact alarms, so they ring
@@ -30,7 +31,7 @@ class Notifier {
   static Future<void> init() async {
     tzdata.initializeTimeZones();
     const settings = InitializationSettings(
-      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      android: AndroidInitializationSettings('ic_notify'),
     );
     await _plugin.initialize(settings);
   }
@@ -50,39 +51,80 @@ class Notifier {
     }
   }
 
-  static NotificationDetails _details(String body) {
+  static String _channelId(String sound, bool loud) => 'rm2_$sound${loud ? '_a' : ''}';
+
+  static NotificationDetails _details(String title, String body, String who,
+      {DateTime? time, String? sound}) {
     final loud = cfg.loudSound;
+    final snd = sound ?? cfg.sound;
+    final label = soundNames[snd] ?? snd;
     return NotificationDetails(
       android: AndroidNotificationDetails(
-        loud ? 'rm_loud' : 'rm_normal',
-        loud ? 'Reminders (loud)' : 'Reminders (normal)',
+        _channelId(snd, loud),
+        'Reminders – $label${loud ? ' (loud)' : ''}',
         channelDescription: 'Renewal and payment reminders',
+        icon: 'ic_notify',
+        color: const Color(0xFF2563EB),
         importance: Importance.max,
         priority: Priority.max,
         playSound: true,
+        sound: snd == 'default' ? null : RawResourceAndroidNotificationSound(snd),
         enableVibration: true,
+        enableLights: true,
         category: AndroidNotificationCategory.reminder,
         visibility: NotificationVisibility.public,
+        ticker: title,
         audioAttributesUsage:
             loud ? AudioAttributesUsage.alarm : AudioAttributesUsage.notification,
         additionalFlags: cfg.insistent ? Int32List.fromList(<int>[4]) : null,
-        styleInformation: BigTextStyleInformation(body),
+        styleInformation: MessagingStyleInformation(
+          const Person(name: 'Renewals', key: 'renewals_app'),
+          conversationTitle: title,
+          groupConversation: true,
+          messages: [
+            Message(body, time ?? DateTime.now(), Person(name: who.isEmpty ? 'Renewals' : who, key: who)),
+          ],
+        ),
       ),
     );
   }
 
-  static Future<void> showNow(String title, String body) async {
-    await _plugin.show(_testNowId, title, body, _details(body));
+  static Future<void> showNow(String title, String body, {String? sound}) async {
+    await _plugin.show(_testNowId, title, body, _details(title, body, 'Test', sound: sound));
+  }
+
+  /// Plays a sound by showing a short test notification on that sound's channel.
+  static Future<void> previewSound(String sound) async {
+    await showNow('Sound: ${soundNames[sound] ?? sound}', 'This is how your reminders will sound.',
+        sound: sound);
+  }
+
+  /// Removes old notification channels so only the chosen sound remains.
+  static Future<void> cleanupChannels() async {
+    final a = _android;
+    if (a == null) return;
+    try {
+      final keep = _channelId(cfg.sound, cfg.loudSound);
+      final channels = await a.getNotificationChannels() ?? [];
+      for (final c in channels) {
+        if (c.id != keep && (c.id.startsWith('rm_') || c.id.startsWith('rm2_'))) {
+          await a.deleteNotificationChannel(c.id);
+        }
+      }
+    } catch (e) {
+      debugPrint('channel cleanup error: $e');
+    }
   }
 
   static Future<void> testLater(Duration after) async {
-    final body = 'This is a test. If you see this with sound, reminders work on your phone.';
+    const body = 'This is a test. If you hear the sound, reminders work on your phone.';
+    final at = DateTime.now().add(after);
     await _plugin.zonedSchedule(
       _testLaterId,
       'Test reminder',
       body,
-      tz.TZDateTime.from(DateTime.now().add(after), tz.UTC),
-      _details(body),
+      tz.TZDateTime.from(at, tz.UTC),
+      _details('Test reminder', body, 'Test', time: at),
       androidScheduleMode: await _mode(),
     );
   }
@@ -117,6 +159,7 @@ class Notifier {
   static DateTime _at(DateTime day, int h, int m) => DateTime(day.year, day.month, day.day, h, m);
 
   static Future<void> _run() async {
+    await cleanupChannels();
     final now = DateTime.now();
     final items = <_Item>[];
     final subs = await DB.subs(active: true);
@@ -132,8 +175,9 @@ class Notifier {
           if (t.isAfter(now)) {
             items.add(_Item(
               t,
-              'Renew: ${s.customerName} – ${s.product}',
-              '${whenText(before)} (${fmtDate(s.expiry)}). Open the app to send a message.',
+              '⏰ Renewal reminder',
+              '${s.product} ${whenText(before).toLowerCase()} (${fmtDate(s.expiry)}). Tap to open.',
+              s.customerName,
             ));
           }
         }
@@ -151,8 +195,9 @@ class Notifier {
               final what = d.title.isEmpty ? '' : ' for ${d.title}';
               items.add(_Item(
                 t,
-                'Collect money: ${d.customerName}',
+                '💰 Payment reminder',
                 '${money(d.remaining)} due$what. Promised date: ${fmtDate(promised)}.',
+                d.customerName,
               ));
             }
             if (cfg.dueRepeatDays <= 0) break;
@@ -171,8 +216,9 @@ class Notifier {
           if (t.isAfter(now)) {
             items.add(_Item(
               t,
-              'My account: ${a.service}',
+              '🔑 My account to renew',
               '${a.login.isEmpty ? a.service : a.login} – ${whenText(before).toLowerCase()} (${fmtDate(exp)}). Renew it before your customers lose access.',
+              a.service,
             ));
           }
         }
@@ -208,7 +254,7 @@ class Notifier {
           if (duesToday > 0) 'Money to collect: $duesToday',
           if (accSoon > 0) 'My accounts to renew: $accSoon',
         ];
-        items.add(_Item(t, 'Today: $expToday renewals, $duesToday payments', lines.join('\n')));
+        items.add(_Item(t, '📋 Today: $expToday renewals, $duesToday payments', lines.join('\n'), 'Daily summary'));
       }
     }
 
@@ -230,7 +276,7 @@ class Notifier {
         it.title,
         it.body,
         tz.TZDateTime.from(it.time, tz.UTC),
-        _details(it.body),
+        _details(it.title, it.body, it.who, time: it.time),
         androidScheduleMode: mode,
       );
     }

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 import 'db.dart';
 
 const String defaultRenewTpl =
@@ -8,6 +10,28 @@ const String defaultDueTpl =
     'আসসালামু আলাইকুম {name},\nআপনার {product} বাবদ {amount} পেমেন্ট বাকি আছে। সুবিধামতো পেমেন্ট করে দিলে কৃতজ্ঞ থাকব।\nধন্যবাদ।';
 const String defaultAccountTpl =
     'আসসালামু আলাইকুম {name},\nআপনার {product} অ্যাকাউন্টের নতুন তথ্য:\nEmail: {login}\nPassword: {password}\nProfile: {profile}\nধন্যবাদ।';
+
+/// Built-in reminder sounds (files in android/app/src/main/res/raw).
+const Map<String, String> soundNames = {
+  'tone_classic_alarm': 'Classic alarm',
+  'tone_alert': 'Alert',
+  'tone_digital': 'Digital beep',
+  'tone_triple_beep': 'Triple beep',
+  'tone_siren': 'Siren',
+  'tone_chime': 'Chime',
+  'tone_bell': 'Bell',
+  'tone_ding_dong': 'Ding dong',
+  'tone_marimba': 'Marimba',
+  'tone_melody': 'Melody',
+  'tone_rise': 'Rising',
+  'tone_soft': 'Soft',
+  'tone_bubble': 'Bubble',
+  'tone_pluck': 'Pluck',
+  'default': 'Phone default sound',
+};
+
+/// Rebuilds the app when the theme changes.
+final ValueNotifier<int> themeVersion = ValueNotifier<int>(0);
 
 /// All user-customizable settings. Stored as one JSON value in the database.
 class AppSettings {
@@ -27,6 +51,8 @@ class AppSettings {
 
   bool loudSound = true;
   bool insistent = false;
+  String sound = 'tone_classic_alarm';
+  String themeMode = 'system';
 
   List<String> products = [
     'Netflix',
@@ -65,6 +91,8 @@ class AppSettings {
         'accountRemindDays': accountRemindDays,
         'loudSound': loudSound,
         'insistent': insistent,
+        'sound': sound,
+        'themeMode': themeMode,
         'products': products,
         'durations': durations,
         'methods': methods,
@@ -98,6 +126,9 @@ class AppSettings {
     accountRemindDays = intv('accountRemindDays', accountRemindDays);
     loudSound = boolv('loudSound', loudSound);
     insistent = boolv('insistent', insistent);
+    sound = strv('sound', sound);
+    if (!soundNames.containsKey(sound)) sound = 'tone_classic_alarm';
+    themeMode = strv('themeMode', themeMode);
     products = strs('products', products);
     durations = strs('durations', durations);
     methods = strs('methods', methods);

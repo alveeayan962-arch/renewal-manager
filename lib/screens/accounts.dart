@@ -112,8 +112,7 @@ class _AccountPageState extends State<AccountPage> {
                             icon: Icon(showPass ? Icons.visibility_off : Icons.visibility),
                             onPressed: () => setState(() => showPass = !showPass),
                           )),
-                      if (a.supplier.isNotEmpty) _info(context, Icons.store_outlined, 'Supplier', a.supplier),
-                      if (a.cost > 0) _info(context, Icons.payments_outlined, 'My cost', money(a.cost)),
+                      if (a.supplier.isNotEmpty) _info(context, Icons.store_outlined, 'Bought from', a.supplier),
                       ListTile(
                         dense: true,
                         leading: const Icon(Icons.event_outlined),

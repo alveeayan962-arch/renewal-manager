@@ -6,6 +6,7 @@ import '../db.dart';
 import '../notify.dart';
 import '../utils.dart';
 import '../widgets.dart';
+import 'help.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -48,6 +49,20 @@ class _SettingsPageState extends State<SettingsPage> {
       body: ListView(
         padding: const EdgeInsets.only(bottom: 32),
         children: [
+          ListTile(
+            leading: const Icon(Icons.help_outline),
+            title: const Text('How to use this app'),
+            subtitle: const Text('Simple step-by-step guide'),
+            onTap: () => push<void>(context, const HelpPage()),
+          ),
+          const SectionTitle('Look'),
+          ListTile(
+            leading: const Icon(Icons.dark_mode_outlined),
+            title: const Text('Theme'),
+            subtitle: Text(const {'system': 'Same as phone', 'light': 'Light', 'dark': 'Dark'}[cfg.themeMode] ??
+                'Same as phone'),
+            onTap: _pickTheme,
+          ),
           const SectionTitle('Reminders'),
           ListTile(
             leading: const Icon(Icons.event_repeat),
@@ -137,6 +152,15 @@ class _SettingsPageState extends State<SettingsPage> {
                 (v) => cfg.accountRemindDays = v),
           ),
           const SectionTitle('Sound'),
+          ListTile(
+            leading: const Icon(Icons.music_note_outlined),
+            title: const Text('Reminder sound'),
+            subtitle: Text(soundNames[cfg.sound] ?? cfg.sound),
+            onTap: () async {
+              await push<void>(context, const SoundPage());
+              if (mounted) setState(() {});
+            },
+          ),
           SwitchListTile(
             secondary: const Icon(Icons.volume_up_outlined),
             title: const Text('Loud alarm sound'),
@@ -244,6 +268,28 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
     );
+  }
+
+  Future<void> _pickTheme() async {
+    final r = await showDialog<String>(
+      context: context,
+      builder: (c) => SimpleDialog(
+        title: const Text('Theme'),
+        children: [
+          for (final e in const {'system': 'Same as phone', 'light': 'Light', 'dark': 'Dark'}.entries)
+            ListTile(
+              leading: Icon(cfg.themeMode == e.key ? Icons.radio_button_checked : Icons.radio_button_off),
+              title: Text(e.value),
+              onTap: () => Navigator.pop(c, e.key),
+            ),
+        ],
+      ),
+    );
+    if (r == null) return;
+    cfg.themeMode = r;
+    await cfg.save();
+    themeVersion.value++;
+    if (mounted) setState(() {});
   }
 
   Widget _listTile(String title, IconData icon, List<String> items, void Function(List<String>) set,
@@ -519,7 +565,7 @@ class SetupGuidePage extends StatelessWidget {
     ('Allow alarms & reminders',
         'Phone Settings → Apps → Special app access → Alarms & reminders → Renewals → Allow.'),
     ('Notification sound',
-        'Phone Settings → Apps → Renewals → Notifications → "Reminders (loud)" → make sure Sound, Banner and Lock screen are on.'),
+        'Phone Settings → Notifications & status bar → App notifications → Renewals → turn ON Allow notifications, Sound, Vibration, Banners (pop-up) and Lock screen. Tap the "Reminders" category and turn those on too.'),
     ('Lock the app in Recents',
         'Open recent apps, pull down the Renewals card (or tap the lock icon) so it is not cleared.'),
     ('Test it',
@@ -565,6 +611,51 @@ class SetupGuidePage extends StatelessWidget {
           const SizedBox(height: 8),
           const Text('Menu names can be a little different on each phone model.',
               style: TextStyle(fontStyle: FontStyle.italic)),
+        ],
+      ),
+    );
+  }
+}
+
+
+class SoundPage extends StatefulWidget {
+  const SoundPage({super.key});
+
+  @override
+  State<SoundPage> createState() => _SoundPageState();
+}
+
+class _SoundPageState extends State<SoundPage> {
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Reminder sound')),
+      body: ListView(
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Text('Tap a sound to hear it and choose it. Make sure your phone is not on silent.'),
+          ),
+          for (final e in soundNames.entries)
+            ListTile(
+              leading: Icon(
+                cfg.sound == e.key ? Icons.check_circle : Icons.music_note_outlined,
+                color: cfg.sound == e.key ? Theme.of(context).colorScheme.primary : null,
+              ),
+              title: Text(e.value),
+              trailing: IconButton(
+                tooltip: 'Play',
+                icon: const Icon(Icons.play_circle_outline),
+                onPressed: () => Notifier.previewSound(e.key),
+              ),
+              onTap: () async {
+                setState(() => cfg.sound = e.key);
+                await cfg.save();
+                dataChanged();
+                await Notifier.askPermissions();
+                await Notifier.previewSound(e.key);
+              },
+            ),
         ],
       ),
     );

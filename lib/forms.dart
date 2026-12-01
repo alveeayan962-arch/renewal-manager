@@ -622,7 +622,7 @@ class _AccountFormState extends State<AccountForm> {
       login: login.text.trim(),
       password: password.text,
       supplier: supplier.text.trim(),
-      cost: parseNum(cost.text),
+      cost: widget.account?.cost ?? 0,
       expiry: expiry,
       slotsPerProfile: (int.tryParse(slots.text.trim()) ?? 1).clamp(1, 50).toInt(),
       note: note.text.trim(),
@@ -693,14 +693,8 @@ class _AccountFormState extends State<AccountForm> {
               child: Text('Use 0 profiles for accounts without profiles (e.g. ChatGPT). '
                   'You can add, rename or delete profiles later.'),
             ),
-          const FieldLabel('My purchase (from supplier)'),
-          TextField(controller: supplier, decoration: _dec('Supplier (optional)')),
-          _gap,
-          TextField(
-            controller: cost,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: _dec('My cost (optional)'),
-          ),
+          const FieldLabel('My account'),
+          TextField(controller: supplier, decoration: _dec('Bought from (optional)')),
           _gap,
           DateField(
             label: 'My account expires on',
