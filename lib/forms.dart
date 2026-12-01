@@ -131,6 +131,8 @@ class _SaleFormState extends State<SaleForm> {
   final cost = TextEditingController();
   final note = TextEditingController();
   final paidNow = TextEditingController();
+  final ownLogin = TextEditingController();
+  String type = 'shared';
 
   int? accountId;
   String accountTitle = '';
@@ -163,6 +165,8 @@ class _SaleFormState extends State<SaleForm> {
       expiry = s.expiry;
       accountId = s.accountId;
       profileId = s.profileId;
+      type = s.type;
+      ownLogin.text = s.login;
     } else {
       final c = widget.customer;
       if (c != null) {
@@ -190,6 +194,7 @@ class _SaleFormState extends State<SaleForm> {
     cost.dispose();
     note.dispose();
     paidNow.dispose();
+    ownLogin.dispose();
     super.dispose();
   }
 
@@ -244,8 +249,10 @@ class _SaleFormState extends State<SaleForm> {
       id: widget.sub?.id,
       customerId: customerId!,
       product: product.text.trim(),
-      accountId: accountId,
-      profileId: profileId,
+      accountId: type == 'personal' ? null : accountId,
+      profileId: type == 'personal' ? null : profileId,
+      type: type,
+      login: type == 'personal' ? ownLogin.text.trim() : '',
       start: start,
       expiry: expiry,
       price: parseNum(price.text),
@@ -293,13 +300,29 @@ class _SaleFormState extends State<SaleForm> {
             selected: product.text,
             onSelected: (v) => setState(() => product.text = v),
           ),
-          const FieldLabel('Shared account (optional)'),
-          PickerTile(
-            icon: Icons.manage_accounts_outlined,
-            text: accountId == null ? 'No shared account' : accountTitle,
-            onTap: _pickAccount,
+          const FieldLabel('Type'),
+          ChoiceWrap(
+            options: const ['Shared', 'Personal'],
+            selected: type == 'personal' ? 'Personal' : 'Shared',
+            onSelected: (v) => setState(() => type = v.toLowerCase()),
           ),
-          if (profiles.isNotEmpty) ...[
+          if (type == 'personal') ...[
+            _gap,
+            TextField(
+              controller: ownLogin,
+              keyboardType: TextInputType.emailAddress,
+              decoration: _dec('Their account email (optional)'),
+            ),
+          ],
+          if (type != 'personal') ...[
+            const FieldLabel('Shared account (optional)'),
+            PickerTile(
+              icon: Icons.manage_accounts_outlined,
+              text: accountId == null ? 'No shared account' : accountTitle,
+              onTap: _pickAccount,
+            ),
+          ],
+          if (type != 'personal' && profiles.isNotEmpty) ...[
             const FieldLabel('Profile'),
             Wrap(
               spacing: 8,

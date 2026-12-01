@@ -6,6 +6,7 @@ import 'forms.dart';
 import 'screens/accounts.dart';
 import 'screens/customers.dart';
 import 'screens/dues.dart';
+import 'screens/quick.dart';
 import 'screens/settings.dart';
 import 'utils.dart';
 
@@ -264,6 +265,15 @@ Future<void> showAddMenu(BuildContext context) async {
         children: [
           const SizedBox(height: 8),
           ListTile(
+            leading: const Icon(Icons.bolt),
+            title: const Text('Quick add'),
+            subtitle: const Text('Fastest way to save a sale'),
+            onTap: () {
+              Navigator.pop(c);
+              push<void>(context, const QuickAddPage());
+            },
+          ),
+          ListTile(
             leading: const Icon(Icons.shopping_bag_outlined),
             title: const Text('New sale'),
             subtitle: const Text('A customer bought a subscription'),
@@ -368,6 +378,7 @@ class SubTile extends StatelessWidget {
           PopupMenuButton<String>(
             onSelected: (v) => _action(context, v),
             itemBuilder: (_) => [
+              const PopupMenuItem(value: 'details', child: Text('Details')),
               PopupMenuItem(value: 'renew', child: Text(s.active ? 'Renewed' : 'Renew again')),
               const PopupMenuItem(value: 'edit', child: Text('Edit')),
               if (s.active) const PopupMenuItem(value: 'stop', child: Text('Stop (not renewing)')),
@@ -377,14 +388,15 @@ class SubTile extends StatelessWidget {
           ),
         ],
       ),
-      onTap: () => showCustomer
-          ? openCustomer(context, s.customerId)
-          : push<void>(context, SaleForm(sub: s)),
+      onTap: () => showSubDetails(context, s),
     );
   }
 
   Future<void> _action(BuildContext context, String v) async {
     switch (v) {
+      case 'details':
+        await showSubDetails(context, s);
+        break;
       case 'renew':
         await showRenewSheet(context, s);
         break;

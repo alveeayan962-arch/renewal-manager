@@ -6,6 +6,7 @@ import '../utils.dart';
 import '../forms.dart';
 import '../widgets.dart';
 import 'help.dart';
+import 'quick.dart';
 import 'settings.dart';
 
 class _HomeData {
@@ -32,10 +33,13 @@ class HomeTab extends StatelessWidget {
         ),
         settingsButton(context),
       ]),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => showAddMenu(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Add'),
+      floatingActionButton: GestureDetector(
+        onLongPress: () => showAddMenu(context),
+        child: FloatingActionButton.extended(
+          onPressed: () => push<void>(context, const QuickAddPage()),
+          icon: const Icon(Icons.bolt),
+          label: const Text('Quick add'),
+        ),
       ),
       body: DataView<_HomeData>(load: _load, builder: _body),
     );
@@ -48,6 +52,7 @@ class HomeTab extends StatelessWidget {
     final todayList = where((n) => n == 0);
     final tomorrow = where((n) => n == 1);
     final week = where((n) => n >= 2 && n <= 7);
+    final later = where((n) => n > 7);
     final duesNow =
         d.dues.where((x) => x.isOpen && x.promised != null && daysLeft(x.promised!) <= 0).toList();
     final toCollect = d.dues.fold<double>(0, (a, x) => a + (x.isOpen ? x.remaining : 0));
@@ -92,7 +97,7 @@ class HomeTab extends StatelessWidget {
         if (d.subs.isEmpty && d.accounts.isEmpty)
           const _GettingStarted()
         else if (nothing)
-          const EmptyView('All clear! Nothing expires in the next 7 days.',
+          const EmptyView('All clear! Nothing expires in the next 7 days.\nTap Quick add to save a new sale.',
               icon: Icons.check_circle_outline),
         ...section('Expired – not renewed yet', expired),
         ...section('Expires today', todayList),
@@ -106,6 +111,7 @@ class HomeTab extends StatelessWidget {
           SectionTitle('My accounts to renew', count: accSoon.length),
           for (final a in accSoon) AccountTile(a),
         ],
+        ...section('Later', later),
       ],
     );
   }
@@ -169,8 +175,8 @@ class _GettingStarted extends StatelessWidget {
             () => push<void>(context, const SetupGuidePage())),
         step(2, 'Add a shared account', 'Netflix, ChatGPT, QuillBot...',
             () => push<void>(context, const AccountForm())),
-        step(3, 'Add a customer sale', 'Who bought what, until when',
-            () => push<void>(context, const SaleForm())),
+        step(3, 'Quick add a sale', 'Who bought what, until when – in a few taps',
+            () => push<void>(context, const QuickAddPage())),
         step(4, 'Read the short guide', 'How to use the app in 5 steps',
             () => push<void>(context, const HelpPage())),
       ],

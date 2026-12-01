@@ -148,6 +148,8 @@ class Sub {
     this.cost = 0,
     this.active = true,
     this.note = '',
+    this.type = 'shared',
+    this.login = '',
     this.customerName = '',
     this.phone = '',
     this.accountService = '',
@@ -167,6 +169,10 @@ class Sub {
   double cost;
   bool active;
   String note;
+  String type; // 'shared' or 'personal'
+  String login; // customer's own email for personal accounts
+
+  bool get isPersonal => type == 'personal';
 
   // Joined (read-only) values.
   String customerName;
@@ -178,6 +184,11 @@ class Sub {
 
   String get place {
     final parts = <String>[];
+    if (isPersonal) {
+      parts.add('Personal');
+      if (login.isNotEmpty) parts.add(login);
+      return parts.join(' · ');
+    }
     if (accountLogin.isNotEmpty) {
       parts.add(accountLogin);
     } else if (accountId != null && accountService.isNotEmpty) {
@@ -199,6 +210,8 @@ class Sub {
         cost: _d(m['cost']),
         active: _i(m['active']) == 1,
         note: _s(m['note']),
+        type: _s(m['type']).isEmpty ? 'shared' : _s(m['type']),
+        login: _s(m['login']),
         customerName: _s(m['c_name']),
         phone: _s(m['c_phone']),
         accountService: _s(m['a_service']),
@@ -218,6 +231,8 @@ class Sub {
         'cost': cost,
         'active': active ? 1 : 0,
         'note': note,
+        'type': type,
+        'login': login,
       };
 }
 
@@ -314,7 +329,7 @@ class DB {
     "CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT DEFAULT '', tag TEXT DEFAULT '', note TEXT DEFAULT '', created TEXT)",
     "CREATE TABLE accounts (id INTEGER PRIMARY KEY AUTOINCREMENT, service TEXT NOT NULL, login TEXT DEFAULT '', password TEXT DEFAULT '', supplier TEXT DEFAULT '', cost REAL DEFAULT 0, expiry TEXT, slots_per_profile INTEGER DEFAULT 2, note TEXT DEFAULT '')",
     "CREATE TABLE profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, name TEXT NOT NULL, pin TEXT DEFAULT '')",
-    "CREATE TABLE subs (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE, product TEXT NOT NULL, account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL, profile_id INTEGER REFERENCES profiles(id) ON DELETE SET NULL, start TEXT, expiry TEXT NOT NULL, price REAL DEFAULT 0, cost REAL DEFAULT 0, active INTEGER DEFAULT 1, note TEXT DEFAULT '')",
+    "CREATE TABLE subs (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE, product TEXT NOT NULL, account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL, profile_id INTEGER REFERENCES profiles(id) ON DELETE SET NULL, start TEXT, expiry TEXT NOT NULL, price REAL DEFAULT 0, cost REAL DEFAULT 0, active INTEGER DEFAULT 1, note TEXT DEFAULT '', type TEXT DEFAULT 'shared', login TEXT DEFAULT '')",
     "CREATE TABLE dues (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE, title TEXT DEFAULT '', total REAL DEFAULT 0, promised TEXT, created TEXT, note TEXT DEFAULT '')",
     "CREATE TABLE payments (id INTEGER PRIMARY KEY AUTOINCREMENT, due_id INTEGER NOT NULL REFERENCES dues(id) ON DELETE CASCADE, amount REAL DEFAULT 0, method TEXT DEFAULT '', date TEXT)",
     "CREATE TABLE sales (id INTEGER PRIMARY KEY AUTOINCREMENT, sub_id INTEGER REFERENCES subs(id) ON DELETE SET NULL, customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL, product TEXT, date TEXT, price REAL DEFAULT 0, cost REAL DEFAULT 0, kind TEXT DEFAULT 'new')",
@@ -328,7 +343,14 @@ class DB {
     final path = p.join(await getDatabasesPath(), 'renewal_manager.db');
     return openDatabase(
       path,
-      version: 1,
+      version: 2,
+      onUpgrade: (db, oldV, newV) async {
+        if (oldV < 2) {
+          await db.execute("ALTER TABLE subs ADD COLUMN type TEXT DEFAULT 'shared'");
+          await db.execute("ALTER TABLE subs ADD COLUMN login TEXT DEFAULT ''");
+          await db.execute("UPDATE subs SET type = 'personal' WHERE account_id IS NULL");
+        }
+      },
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },

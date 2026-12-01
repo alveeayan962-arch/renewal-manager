@@ -10,6 +10,13 @@ class _Step {
 }
 
 const List<_Step> _steps = [
+  _Step(Icons.bolt, 'Fastest way – Quick add', [
+    'On Home tap the blue "Quick add" button.',
+    'Write the customer name (old customers show up – tap to choose).',
+    'Tap the product, Shared or Personal, the account and profile.',
+    'Tap how long (1 month...). The end date is set for you. Tap Save.',
+    'Tap any customer in a list to see all details.',
+  ]),
   _Step(Icons.manage_accounts_outlined, 'Step 1 – Add your shared account', [
     'Go to the Accounts tab (bottom).',
     'Tap the + button.',
