@@ -176,6 +176,7 @@ class Sub {
     this.accountPassword = '',
     this.profileName = '',
     this.profilePin = '',
+    this.accountStyle = '',
     this.quota = '',
   });
 
@@ -203,19 +204,40 @@ class Sub {
   String accountPassword;
   String profileName;
   String profilePin;
+  String accountStyle;
+
+  /// Personal and family subscriptions get the detailed renewal message.
+  bool get detailedMessage => isPersonal || accountStyle == 'family';
   String quota; // e.g. "100 GB" for family storage
 
   /// Saved without an end date (e.g. imported from Keep).
   bool get noEnd => expiry.year >= 9999;
 
+  /// Customer's own mails, stored one per line as "email|quota".
+  List<({String email, String quota})> get mails {
+    final out = <({String email, String quota})>[];
+    for (final line in login.split('\n')) {
+      final t = line.trim();
+      if (t.isEmpty) continue;
+      final i = t.indexOf('|');
+      out.add(i < 0 ? (email: t, quota: '') : (email: t.substring(0, i).trim(), quota: t.substring(i + 1).trim()));
+    }
+    if (out.length == 1 && out[0].quota.isEmpty && quota.isNotEmpty) {
+      out[0] = (email: out[0].email, quota: quota);
+    }
+    return out;
+  }
+
+  String get mailText => mails.map((m) => m.email).join(', ');
+
   /// Customer label: name, or email when there is no name.
-  String get who => customerName.isNotEmpty ? customerName : login;
+  String get who => customerName.isNotEmpty ? customerName : mailText;
 
   String get place {
     final parts = <String>[];
     if (isPersonal) {
       parts.add('Personal');
-      if (login.isNotEmpty) parts.add(login);
+      if (login.isNotEmpty) parts.add(mailText);
       return parts.join(' · ');
     }
     if (accountLogin.isNotEmpty) {
@@ -248,6 +270,7 @@ class Sub {
         accountPassword: _s(m['a_password']),
         profileName: _s(m['p_name']),
         profilePin: _s(m['p_pin']),
+        accountStyle: _s(m['a_style']),
         quota: _s(m['quota']),
       );
 
@@ -450,7 +473,7 @@ FROM customers c''';
   // ---------- Subscriptions ----------
   static const String _subSql = '''
 SELECT s.*, c.name AS c_name, c.phone AS c_phone,
-  a.service AS a_service, a.login AS a_login, a.password AS a_password, p.name AS p_name, p.pin AS p_pin
+  a.service AS a_service, a.login AS a_login, a.password AS a_password, p.name AS p_name, p.pin AS p_pin, a.style AS a_style
 FROM subs s
 JOIN customers c ON c.id = s.customer_id
 LEFT JOIN accounts a ON a.id = s.account_id

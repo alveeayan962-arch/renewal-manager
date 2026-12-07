@@ -472,12 +472,14 @@ class TemplatesPage extends StatefulWidget {
 
 class _TemplatesPageState extends State<TemplatesPage> {
   final renew = TextEditingController(text: cfg.tplRenew);
+  final renewShared = TextEditingController(text: cfg.tplRenewShared);
   final due = TextEditingController(text: cfg.tplDue);
   final account = TextEditingController(text: cfg.tplAccount);
 
   @override
   void dispose() {
     renew.dispose();
+    renewShared.dispose();
     due.dispose();
     account.dispose();
     super.dispose();
@@ -510,8 +512,10 @@ class _TemplatesPageState extends State<TemplatesPage> {
         children: [
           const Text('Words in { } are filled in for you. For example {name} becomes the customer\'s name.'),
           const SizedBox(height: 16),
-          _field('Renewal message', renew, defaultRenewTpl, '{name} {product} {date} {price} {profile}'),
-          _field('Payment message', due, defaultDueTpl, '{name} {product} {amount} {date}'),
+          _field('Renewal – personal and family', renew, defaultRenewTpl, '{name} {product} {date} {when} {details}'),
+          _field('Renewal – shared (Netflix, ChatGPT…)', renewShared, defaultRenewSharedTpl,
+              '{name} {product} {date} {when} {details}'),
+          _field('Payment message', due, defaultDueTpl, '{name} {product} {amount} {mails} {date}'),
           _field('Account update message', account, defaultAccountTpl,
               '{name} {product} {login} {password} {profile}'),
           SizedBox(
@@ -519,6 +523,7 @@ class _TemplatesPageState extends State<TemplatesPage> {
             child: FilledButton(
               onPressed: () async {
                 cfg.tplRenew = renew.text;
+                cfg.tplRenewShared = renewShared.text;
                 cfg.tplDue = due.text;
                 cfg.tplAccount = account.text;
                 await cfg.save();
@@ -772,6 +777,7 @@ class _ProductEditPageState extends State<ProductEditPage> {
   late int profiles = widget.product?.profiles ?? 5;
   late int perProfile = widget.product?.perProfile ?? 2;
   late String style = widget.product?.style ?? 'profiles';
+  late bool hasStorage = widget.product?.hasStorage ?? false;
   late final loginTpl = TextEditingController(text: widget.product?.loginMessage ?? defaultLoginTpl);
 
   @override
@@ -819,6 +825,13 @@ class _ProductEditPageState extends State<ProductEditPage> {
             controller: price,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(prefixText: '${cfg.currency} ', border: const OutlineInputBorder()),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Has storage (GB)'),
+            subtitle: const Text('Show GB next to each mail (Google storage)'),
+            value: hasStorage,
+            onChanged: (v) => setState(() => hasStorage = v),
           ),
           const FieldLabel('Account style'),
           Wrap(
@@ -876,6 +889,7 @@ class _ProductEditPageState extends State<ProductEditPage> {
                   p.profiles = style == 'profiles' ? profiles : 0;
                   p.perProfile = perProfile;
                   p.style = style;
+                  p.hasStorage = hasStorage;
                   final def = style == 'family' ? defaultFamilyTpl : defaultLoginTpl;
                   p.loginTpl = loginTpl.text.trim() == def.trim() ? '' : loginTpl.text;
                   Navigator.pop(context, p);

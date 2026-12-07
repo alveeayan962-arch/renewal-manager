@@ -24,7 +24,7 @@ class _RenewalNotePageState extends State<RenewalNotePage> {
   final name = TextEditingController();
   final phone = TextEditingController();
   final product = TextEditingController();
-  final ownLogin = TextEditingController();
+  final List<({TextEditingController email, String quota})> mailRows = [];
   final amount = TextEditingController();
   final note = TextEditingController();
 
@@ -58,7 +58,9 @@ class _RenewalNotePageState extends State<RenewalNotePage> {
       phone.text = s.phone;
       product.text = s.product;
       type = s.type;
-      ownLogin.text = s.login;
+      for (final m in s.mails) {
+        mailRows.add((email: TextEditingController(text: m.email), quota: m.quota));
+      }
       note.text = s.note;
       bought = s.start;
       expiry = s.expiry;
@@ -112,7 +114,10 @@ class _RenewalNotePageState extends State<RenewalNotePage> {
 
   @override
   void dispose() {
-    for (final c in [name, phone, product, ownLogin, amount, note]) {
+    for (final r in mailRows) {
+      r.email.dispose();
+    }
+    for (final c in [name, phone, product, amount, note]) {
       c.dispose();
     }
     super.dispose();
@@ -135,6 +140,9 @@ class _RenewalNotePageState extends State<RenewalNotePage> {
           _recalc();
         }
         if (info.price > 0) amount.text = numText(info.price);
+        if (mailRows.isEmpty && (info.type == 'personal' || info.hasStorage)) {
+          mailRows.add((email: TextEditingController(), quota: info.hasStorage ? '100 GB' : ''));
+        }
         perProfile = info.perProfile;
       }
     });
@@ -254,7 +262,11 @@ class _RenewalNotePageState extends State<RenewalNotePage> {
       customerId: customerId,
       product: product.text.trim(),
       type: type,
-      login: ownLogin.text.trim(),
+      login: [
+        for (final r in mailRows)
+          if (r.email.text.trim().isNotEmpty) r.quota.isEmpty ? r.email.text.trim() : '${r.email.text.trim()}|${r.quota}',
+      ].join('\n'),
+      quota: '',
       accountId: shared ? accountId : null,
       profileId: shared ? profileId : null,
       start: bought,
@@ -284,6 +296,60 @@ class _RenewalNotePageState extends State<RenewalNotePage> {
       Navigator.pop(context);
       toast(context, msg);
     }
+  }
+
+  bool get _storage => cfg.product(product.text)?.hasStorage ?? false;
+
+  Widget _mailRow(int i) {
+    final r = mailRows[i];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: r.email,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: InputDecoration(
+                    labelText: mailRows.length == 1 ? 'Mail' : 'Mail ${i + 1}',
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Remove',
+                icon: const Icon(Icons.close),
+                onPressed: () => setState(() {
+                  mailRows.removeAt(i).email.dispose();
+                }),
+              ),
+            ],
+          ),
+          if (_storage)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final q in const ['50 GB', '100 GB', '200 GB', '500 GB', '1 TB', '2 TB'])
+                    ChoiceChip(
+                      label: Text(q),
+                      selected: r.quota == q,
+                      onSelected: (_) => setState(() {
+                        mailRows[i] = (email: r.email, quota: r.quota == q ? '' : q);
+                      }),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -371,14 +437,17 @@ class _RenewalNotePageState extends State<RenewalNotePage> {
             selected: type == 'personal' ? 'Personal' : 'Shared',
             onSelected: (v) => setState(() => type = v.toLowerCase()),
           ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: ownLogin,
-            keyboardType: TextInputType.emailAddress,
-            decoration: InputDecoration(
-              labelText: type == 'personal' ? 'Their account email (optional)' : 'Their email (optional, for family)',
-              border: const OutlineInputBorder(),
-              isDense: true,
+          const FieldLabel('Customer mails (optional)'),
+          for (var i = 0; i < mailRows.length; i++) _mailRow(i),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.add),
+              label: Text(mailRows.isEmpty ? 'Add mail' : 'Add another mail'),
+              onPressed: () => setState(() {
+                final last = mailRows.isEmpty ? '' : mailRows.last.quota;
+                mailRows.add((email: TextEditingController(), quota: last));
+              }),
             ),
           ),
           if (type != 'personal') ...[
@@ -569,10 +638,10 @@ Future<void> showSubDetails(BuildContext context, Sub s) async {
             ),
             row(Icons.shopping_bag_outlined, 'Product', s.product),
             row(Icons.category_outlined, 'Type', s.isPersonal ? 'Personal' : 'Shared'),
-            if (s.isPersonal && s.login.isNotEmpty)
-              row(Icons.alternate_email, 'Their account', s.login,
+            for (final m in s.mails)
+              row(Icons.alternate_email, m.quota.isEmpty ? 'Their mail' : 'Their mail · ${m.quota}', m.email,
                   trailing: IconButton(
-                      icon: const Icon(Icons.copy, size: 20), onPressed: () => copyText(c, s.login, 'Email'))),
+                      icon: const Icon(Icons.copy, size: 20), onPressed: () => copyText(c, m.email, 'Email'))),
             if (!s.isPersonal)
               row(Icons.manage_accounts_outlined, 'Shared account',
                   s.accountId == null ? 'Not chosen' : (s.accountLogin.isEmpty ? s.accountService : s.accountLogin),

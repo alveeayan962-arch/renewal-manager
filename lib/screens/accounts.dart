@@ -411,7 +411,7 @@ class _MemberRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sub = <String>[
-      if (u.login.isNotEmpty && u.customerName != u.login) u.login,
+      if (u.login.isNotEmpty && u.customerName != u.mailText) u.mailText,
       if (u.quota.isNotEmpty) u.quota,
     ].join(' · ');
     return InkWell(
@@ -617,14 +617,16 @@ class _MemberSheetState extends State<_MemberSheet> {
 
   bool get isEdit => widget.sub != null;
   bool get family => widget.account.style == 'family';
+  bool get storage => cfg.product(widget.account.service)?.hasStorage ?? false;
 
   @override
   void initState() {
     super.initState();
     final s = widget.sub;
     if (s != null) {
-      name.text = s.customerName == s.login ? '' : s.customerName;
-      email.text = s.login;
+      name.text = s.customerName == s.mailText ? '' : s.customerName;
+      email.text = s.mails.isEmpty ? '' : s.mails.first.email;
+      if (s.mails.isNotEmpty && s.mails.first.quota.isNotEmpty) quota.text = s.mails.first.quota;
       phone.text = s.phone;
       quota.text = s.quota;
       start = s.start;
@@ -746,12 +748,12 @@ class _MemberSheetState extends State<_MemberSheet> {
               decoration: const InputDecoration(
                   labelText: 'WhatsApp number (optional)', border: OutlineInputBorder(), isDense: true),
             ),
-            if (family) ...[
+            if (storage) ...[
               const SizedBox(height: 10),
               Wrap(
                 spacing: 6,
                 children: [
-                  for (final q in const ['100 GB', '200 GB', '500 GB', '1 TB'])
+                  for (final q in const ['50 GB', '100 GB', '200 GB', '500 GB', '1 TB', '2 TB'])
                     ChoiceChip(
                       label: Text(q),
                       selected: quota.text == q,

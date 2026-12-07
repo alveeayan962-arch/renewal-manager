@@ -382,31 +382,109 @@ String defaultDurationFor(Sub s) {
 }
 
 // ---------- Messages ----------
-Future<void> sendRenewMessage(BuildContext context, Sub s) => openWhatsApp(
-      context,
-      s.phone,
-      fillTemplate(cfg.tplRenew, {
-        'name': s.customerName,
-        'product': s.product,
-        'date': fmtDate(s.expiry),
-        'price': money(s.price),
-        'profile': s.profileName,
-        'login': s.accountLogin,
-        'password': s.accountPassword,
-      }),
-    );
+String _titleCase(String s) => s.split(' ').map((w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1)).join(' ');
 
-Future<void> sendDueMessage(BuildContext context, Due d) => openWhatsApp(
-      context,
-      d.phone,
-      fillTemplate(cfg.tplDue, {
-        'name': d.customerName,
-        'product': d.title,
-        'amount': money(d.remaining),
-        'price': money(d.total),
-        'date': fmtDate(d.promised),
-      }),
-    );
+/// The lines under the first sentence: package, mails, profile.
+String renewDetails(Sub s) {
+  final lines = <String>[];
+  if (s.detailedMessage) {
+    final len = _titleCase(defaultDurationFor(s));
+    final mails = s.mails;
+    final quotas = mails.map((m) => m.quota).where((q) => q.isNotEmpty).toSet();
+    final sameQuota = quotas.length == 1 && mails.every((m) => m.quota.isNotEmpty);
+    if (sameQuota && mails.length > 1) {
+      lines.add('📦 প্যাকেজ: ${quotas.first} × ${mails.length} Emails · $len');
+    } else if (sameQuota) {
+      lines.add('📦 প্যাকেজ: ${quotas.first} · $len');
+    } else {
+      lines.add('📦 প্যাকেজ: $len');
+    }
+    for (var i = 0; i < mails.length; i++) {
+      final label = mails.length == 1 ? 'Mail' : 'Mail ${i + 1}';
+      final q = !sameQuota && mails[i].quota.isNotEmpty ? ' (${mails[i].quota})' : '';
+      lines.add('📧 $label: ${mails[i].email}$q');
+    }
+  } else {
+    if (s.accountLogin.isNotEmpty) lines.add('📧 Mail: ${s.accountLogin}');
+    if (s.profileName.isNotEmpty) lines.add('👤 Profile: ${s.profileName}');
+  }
+  return lines.join('\n');
+}
+
+String _tidy(String text) => text.replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
+
+/// Builds the renewal message. Same customer + same end date → one combined message.
+String buildRenewMessage(List<Sub> subs) {
+  final s = subs.first;
+  final ended = daysLeft(s.expiry) < 0;
+  final when = ended ? 'শেষ হয়েছে' : 'শেষ হবে';
+  final name = s.customerName.isNotEmpty && s.customerName != s.mailText ? s.customerName : '';
+  if (subs.length == 1) {
+    final tpl = s.detailedMessage ? cfg.tplRenew : cfg.tplRenewShared;
+    return _tidy(fillTemplate(tpl, {
+      'name': name,
+      'product': s.product,
+      'date': fmtDateLong(s.expiry),
+      'when': when,
+      'details': renewDetails(s),
+      'profile': s.profileName,
+      'login': s.accountLogin,
+      'price': money(s.price),
+    }).replaceAll(', !', '!').replaceAll(' ,', ','));
+  }
+  final b = StringBuffer()
+    ..writeln(name.isEmpty ? 'আসসালামু আলাইকুম!' : 'আসসালামু আলাইকুম, $name!')
+    ..writeln()
+    ..writeln('আপনার নিচের সাবস্ক্রিপশনগুলোর মেয়াদ ${fmtDateLong(s.expiry)} তারিখে $when:');
+  for (final x in subs) {
+    b
+      ..writeln()
+      ..writeln('🔹 ${x.product}')
+      ..writeln(renewDetails(x));
+  }
+  b
+    ..writeln()
+    ..writeln('রিনিউ করতে চাইলে দয়া করে আমাদের জানাবেন।')
+    ..write('ধন্যবাদ ❤️');
+  return _tidy(b.toString());
+}
+
+Future<void> sendRenewMessage(BuildContext context, Sub s) async {
+  var group = [s];
+  if (s.active && !s.noEnd) {
+    final all = await DB.subs(customerId: s.customerId, active: true);
+    group = [
+      s,
+      for (final x in all)
+        if (x.id != s.id && !x.noEnd && daysBetween(x.expiry, s.expiry) == 0) x,
+    ];
+  }
+  if (!context.mounted) return;
+  await openWhatsApp(context, s.phone, buildRenewMessage(group));
+}
+
+Future<void> sendDueMessage(BuildContext context, Due d) async {
+  final subs = await DB.subs(customerId: d.customerId);
+  final t = d.title.toLowerCase();
+  final mails = <String>[];
+  for (final s in subs) {
+    if (t.isEmpty || !t.contains(s.product.toLowerCase())) continue;
+    for (final m in s.mails) {
+      final line = '📧 Mail: ${m.email}${m.quota.isEmpty ? '' : ' (${m.quota})'}';
+      if (!mails.contains(line)) mails.add(line);
+    }
+  }
+  if (!context.mounted) return;
+  final text = fillTemplate(cfg.tplDue, {
+    'name': d.customerName,
+    'product': d.title,
+    'amount': money(d.remaining),
+    'price': money(d.total),
+    'date': fmtDate(d.promised),
+    'mails': mails.join('\n'),
+  });
+  await openWhatsApp(context, d.phone, _tidy(text));
+}
 
 // ---------- Subscription tile ----------
 class SubTile extends StatelessWidget {
@@ -420,7 +498,7 @@ class SubTile extends StatelessWidget {
     final line2 = <String>[
       if (showCustomer) s.product,
       if (s.place.isNotEmpty) s.place,
-      if (!s.isPersonal && s.login.isNotEmpty && s.customerName != s.login) s.login,
+      if (!s.isPersonal && s.login.isNotEmpty && s.customerName != s.mailText) s.mailText,
       if (s.quota.isNotEmpty) s.quota,
     ].join(' · ');
     final n = daysLeft(s.expiry);
@@ -1079,14 +1157,14 @@ Future<void> sendLoginMessage(BuildContext context, Sub s) async {
   final info = cfg.product(acc?.service ?? s.product);
   final tpl = info?.loginMessage ?? defaultLoginTpl;
   final text = fillTemplate(tpl, {
-    'name': s.customerName.isNotEmpty && s.customerName != s.login ? s.customerName : '',
+    'name': s.customerName.isNotEmpty && s.customerName != s.mailText ? s.customerName : '',
     'product': acc?.service ?? s.product,
     'login': acc?.login ?? '',
     'password': acc?.password ?? '',
     'profile': s.profileName,
     'pin': s.profilePin,
-    'email': s.login,
-    'date': s.noEnd ? '-' : fmtDate(s.expiry),
+    'email': s.mailText,
+    'date': s.noEnd ? '-' : fmtDateLong(s.expiry),
   });
   // Remove lines whose value ended up empty (e.g. "PIN: " for accounts without profiles).
   final clean = text

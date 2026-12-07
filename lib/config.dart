@@ -4,9 +4,36 @@ import 'package:flutter/foundation.dart';
 
 import 'db.dart';
 
-const String defaultRenewTpl =
+/// Personal and family subscriptions: detailed message.
+const String defaultRenewTpl = '''আসসালামু আলাইকুম, {name}!
+
+আপনার {product} সাবস্ক্রিপশনের মেয়াদ {date} তারিখে {when}।
+
+{details}
+
+রিনিউ করতে চাইলে দয়া করে আমাদের জানাবেন।
+ধন্যবাদ ❤️''';
+
+/// Shared subscriptions (profiles / shared login): short message.
+const String defaultRenewSharedTpl = '''আসসালামু আলাইকুম, {name}!
+
+আপনার {product} সাবস্ক্রিপশনের মেয়াদ {date} তারিখে {when}। রিনিউ করতে চাইলে দয়া করে জানাবেন।
+
+{details}
+
+ধন্যবাদ ❤️''';
+
+const String defaultDueTpl = '''আসসালামু আলাইকুম, {name}!
+
+আপনার {product} বাবদ {amount} পেমেন্ট বাকি রয়েছে।
+{mails}
+
+দয়া করে সুবিধামতো পেমেন্টটি পরিশোধ করে আমাদের জানাবেন।
+ধন্যবাদ ❤️''';
+
+const String _v11RenewTpl =
     'আসসালামু আলাইকুম {name},\nআপনার {product} সাবস্ক্রিপশনের মেয়াদ {date} তারিখে শেষ হবে। রিনিউ করতে চাইলে জানাবেন।\nধন্যবাদ।';
-const String defaultDueTpl =
+const String _v11DueTpl =
     'আসসালামু আলাইকুম {name},\nআপনার {product} বাবদ {amount} পেমেন্ট বাকি রয়েছে। দয়া করে পেমেন্টটি পরিশোধ করুন।\nধন্যবাদ।';
 const String defaultAccountTpl =
     'আসসালামু আলাইকুম {name},\nআপনার {product} অ্যাকাউন্টের নতুন তথ্য:\nEmail: {login}\nPassword: {password}\nProfile: {profile}\nধন্যবাদ।';
@@ -70,7 +97,8 @@ class ProductInfo {
     this.perProfile = 2,
     this.style = 'profiles',
     this.loginTpl = '',
-  });
+    bool? hasStorage,
+  }) : hasStorage = hasStorage ?? RegExp(r'storage|google one|drive', caseSensitive: false).hasMatch(name);
 
   String name;
   String type; // shared | personal
@@ -80,6 +108,7 @@ class ProductInfo {
   int perProfile;
   String style; // profiles | family | login
   String loginTpl; // empty = default
+  bool hasStorage; // show GB per mail (Google storage)
 
   String get loginMessage =>
       loginTpl.isNotEmpty ? loginTpl : (style == 'family' ? defaultFamilyTpl : defaultLoginTpl);
@@ -93,6 +122,7 @@ class ProductInfo {
         'perProfile': perProfile,
         'style': style,
         'loginTpl': loginTpl,
+        'hasStorage': hasStorage,
       };
 
   static ProductInfo fromJson(Object? j) {
@@ -109,6 +139,7 @@ class ProductInfo {
           ? m['style'] as String
           : ((m['profiles'] is int && (m['profiles'] as int) == 0) ? 'login' : 'profiles'),
       loginTpl: (m['loginTpl'] ?? '').toString(),
+      hasStorage: m['hasStorage'] is bool ? m['hasStorage'] as bool : null,
     );
   }
 }
@@ -153,6 +184,7 @@ class AppSettings {
   List<String> tags = ['Regular', 'VIP', 'New', 'Late payer'];
 
   String tplRenew = defaultRenewTpl;
+  String tplRenewShared = defaultRenewSharedTpl;
   String tplDue = defaultDueTpl;
   String tplAccount = defaultAccountTpl;
 
@@ -188,6 +220,7 @@ class AppSettings {
         'methods': methods,
         'tags': tags,
         'tplRenew': tplRenew,
+        'tplRenewShared': tplRenewShared,
         'tplDue': tplDue,
         'tplAccount': tplAccount,
         'pin': pin,
@@ -242,7 +275,9 @@ class AppSettings {
     methods = strs('methods', methods);
     tags = strs('tags', tags);
     tplRenew = strv('tplRenew', tplRenew);
-    if (tplRenew == _oldRenewTpl) tplRenew = defaultRenewTpl;
+    if (tplRenew == _oldRenewTpl || tplRenew == _v11RenewTpl) tplRenew = defaultRenewTpl;
+    tplRenewShared = strv('tplRenewShared', tplRenewShared);
+    if (strv('tplDue', '') == _v11DueTpl) j['tplDue'] = defaultDueTpl;
     if (strv('tplDue', '') == _oldDueTpl) j['tplDue'] = defaultDueTpl;
     tplDue = strv('tplDue', tplDue);
     tplAccount = strv('tplAccount', tplAccount);

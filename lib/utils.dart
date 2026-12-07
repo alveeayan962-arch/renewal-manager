@@ -22,6 +22,13 @@ DateTime? parseIso(Object? v) {
   return d == null ? null : dateOnly(d);
 }
 
+const List<String> _monthsLong = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
+];
+
+String fmtDateLong(DateTime? d) => d == null ? '-' : '${d.day} ${_monthsLong[d.month - 1]} ${d.year}';
+
 String fmtDate(DateTime? d) => d == null ? '-' : '${d.day} ${_months[d.month - 1]} ${d.year}';
 
 String fmtTime(int h, int m) {
