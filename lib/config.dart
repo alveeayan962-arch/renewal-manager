@@ -191,6 +191,7 @@ class AppSettings {
   String pin = '';
   String currency = '৳';
   bool setupShown = false;
+  bool loginSkipped = false;
 
   List<String> get products => productInfos.map((p) => p.name).toList();
 
@@ -226,6 +227,7 @@ class AppSettings {
         'pin': pin,
         'currency': currency,
         'setupShown': setupShown,
+        'loginSkipped': loginSkipped,
       };
 
   void _fromJson(Map<String, dynamic> j) {
@@ -284,6 +286,7 @@ class AppSettings {
     pin = strv('pin', pin);
     currency = strv('currency', currency);
     setupShown = boolv('setupShown', setupShown);
+    loginSkipped = boolv('loginSkipped', loginSkipped);
   }
 
   Future<void> load() async {

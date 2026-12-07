@@ -7,6 +7,7 @@ import 'screens/accounts.dart';
 import 'screens/dues.dart';
 import 'screens/renewals.dart';
 import 'screens/today.dart';
+import 'screens/welcome.dart';
 import 'screens/lock.dart';
 import 'screens/settings.dart';
 import 'widgets.dart';
@@ -61,6 +62,7 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> with WidgetsBindingObserver {
   int tab = 0;
   bool locked = cfg.pin.isNotEmpty;
+  bool welcome = Cloud.ready && Cloud.user == null && !cfg.loginSkipped;
   DateTime? pausedAt;
 
   @override
@@ -78,7 +80,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 
   Future<void> _firstRun() async {
     await Notifier.askPermissions();
-    if (cfg.setupShown || !mounted) return;
+    if (welcome || cfg.setupShown || !mounted) return;
     cfg.setupShown = true;
     await cfg.save();
     if (!mounted) return;
@@ -114,6 +116,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     if (locked) return LockScreen(onUnlock: () => setState(() => locked = false));
+    if (welcome) {
+      return WelcomeScreen(onDone: () {
+        setState(() => welcome = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) => _firstRun());
+      });
+    }
     return Scaffold(
       body: IndexedStack(
         index: tab,

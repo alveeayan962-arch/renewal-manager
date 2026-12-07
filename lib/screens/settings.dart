@@ -916,35 +916,7 @@ class _GoogleBackupCardState extends State<GoogleBackupCard> {
 
   Future<void> _signIn() async {
     setState(() => working = true);
-    final err = await Cloud.signIn();
-    if (!mounted) return;
-    if (err != null) {
-      setState(() => working = false);
-      toast(context, err);
-      return;
-    }
-    // New phone with an empty app + backup in the cloud → offer restore.
-    final cloudTime = await Cloud.cloudBackupTime();
-    final local = await DB.customers();
-    if (!mounted) return;
-    if (cloudTime != null && local.isEmpty) {
-      final ok = await confirm(context, 'Restore your backup?',
-          'A backup from ${fmtDate(cloudTime)} was found for this Google account. Restore it to this phone?',
-          yes: 'Restore');
-      if (ok) await _restoreNow(ask: false);
-    } else if (cloudTime != null) {
-      final restore = await confirm(context, 'Backup found',
-          'This Google account already has a backup from ${fmtDate(cloudTime)}.\n\n'
-              'Restore it (replace this phone\'s data), or keep this phone\'s data and back it up?',
-          yes: 'Restore backup');
-      if (restore) {
-        await _restoreNow(ask: false);
-      } else {
-        await Cloud.backupNow();
-      }
-    } else {
-      await Cloud.backupNow();
-    }
+    await googleSignInFlow(context);
     if (mounted) setState(() => working = false);
   }
 
@@ -1038,4 +1010,44 @@ class _GoogleBackupCardState extends State<GoogleBackupCard> {
       },
     );
   }
+}
+
+
+/// "Continue with Google": signs in, then restores or backs up (like Google Keep).
+Future<bool> googleSignInFlow(BuildContext context) async {
+  final err = await Cloud.signIn();
+  if (!context.mounted) return false;
+  if (err != null) {
+    toast(context, err);
+    return false;
+  }
+  final cloudTime = await Cloud.cloudBackupTime();
+  final local = await DB.customers();
+  if (!context.mounted) return true;
+  Future<void> restore() async {
+    final e = await Cloud.restore();
+    if (e == null) {
+      await cfg.load();
+      themeVersion.value++;
+      dataChanged();
+    }
+    if (context.mounted) toast(context, e ?? 'Your data is back');
+  }
+
+  if (cloudTime != null && local.isEmpty) {
+    await restore();
+  } else if (cloudTime != null) {
+    final r = await confirm(context, 'Backup found',
+        'This Google account already has a backup from ${fmtDate(cloudTime)}.\n\n'
+            'Restore it (replace this phone\'s data), or keep this phone\'s data and back it up?',
+        yes: 'Restore backup');
+    if (r) {
+      await restore();
+    } else {
+      await Cloud.backupNow();
+    }
+  } else {
+    await Cloud.backupNow();
+  }
+  return true;
 }
