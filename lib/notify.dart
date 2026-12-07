@@ -1,5 +1,6 @@
 import 'dart:ui' show Color;
 
+import 'package:alarm/alarm.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
@@ -9,31 +10,77 @@ import 'config.dart';
 import 'db.dart';
 import 'utils.dart';
 
-class _Item {
-  _Item(this.time, this.title, this.body, this.who);
-  final DateTime time;
-  final String title;
-  final String body;
-  final String who;
+/// What needs attention on one day.
+class DayPlan {
+  DayPlan(this.day);
+  final DateTime day;
+  final Map<int, List<Sub>> expiring = {}; // days-before -> subs
+  final List<Sub> overstaying = [];
+  final List<Due> dues = [];
+  final List<Account> accounts = [];
+
+  int get renewCount => expiring.values.fold(0, (a, l) => a + l.length) + overstaying.length;
+  bool get isEmpty => renewCount == 0 && dues.isEmpty && accounts.isEmpty;
+
+  String get title {
+    final parts = <String>[
+      if (renewCount > 0) '$renewCount to renew',
+      if (dues.isNotEmpty) '${dues.length} payment${dues.length == 1 ? '' : 's'}',
+      if (accounts.isNotEmpty) '${accounts.length} my account${accounts.length == 1 ? '' : 's'}',
+    ];
+    return 'Today: ${parts.join(' · ')}';
+  }
+
+  static String _names(List<String> names) {
+    if (names.length <= 5) return names.join(', ');
+    return '${names.take(5).join(', ')} +${names.length - 5} more';
+  }
+
+  String get body {
+    final lines = <String>[];
+    final keys = expiring.keys.toList()..sort();
+    for (final k in keys) {
+      final list = expiring[k]!;
+      final label = k == 0 ? 'Ends today' : (k == 1 ? 'Ends tomorrow' : 'Ends in $k days');
+      lines.add('$label: ${_names([for (final s in list) '${s.customerName} (${s.product})'])}');
+    }
+    if (overstaying.isNotEmpty) {
+      lines.add('Using extra days: ${_names([
+            for (final s in overstaying) '${s.customerName} (${-daysBetween(day, s.expiry)}d)'
+          ])}');
+    }
+    if (dues.isNotEmpty) {
+      lines.add('Collect money: ${_names([for (final d in dues) '${d.customerName} ${money(d.remaining)}'])}');
+    }
+    if (accounts.isNotEmpty) {
+      lines.add('My accounts ending: ${_names([for (final a in accounts) a.title])}');
+    }
+    return lines.join('\n');
+  }
 }
 
-/// Plans all reminders ahead of time with exact alarms, so they ring
-/// even when the app is closed. Android restores them after a reboot.
+/// One notification and one alarm per day, planned 30 days ahead.
+/// Both work when the app is closed and come back after a phone restart.
 class Notifier {
   static final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
   static bool _busy = false;
   static bool _again = false;
 
-  static const int _maxScheduled = 450;
-  static const int _testNowId = 900001;
-  static const int _testLaterId = 900002;
+  static const int _testId = 900001;
+  static const int _testAlarmId = 900002;
+  static const int _days = 30;
+
+  static int dayId(DateTime d) => d.year * 10000 + d.month * 100 + d.day;
 
   static Future<void> init() async {
     tzdata.initializeTimeZones();
-    const settings = InitializationSettings(
-      android: AndroidInitializationSettings('ic_notify'),
-    );
+    const settings = InitializationSettings(android: AndroidInitializationSettings('ic_notify'));
     await _plugin.initialize(settings);
+    try {
+      await Alarm.init();
+    } catch (e) {
+      debugPrint('alarm init error: $e');
+    }
   }
 
   static AndroidFlutterLocalNotificationsPlugin? get _android =>
@@ -51,18 +98,16 @@ class Notifier {
     }
   }
 
-  static String _channelId(String sound, bool loud) => 'rm2_$sound${loud ? '_a' : ''}';
+  // ---------- Notification ----------
+  static String _channelId(String sound) => 'rm3_$sound';
 
-  static NotificationDetails _details(String title, String body, String who,
-      {DateTime? time, String? sound}) {
-    final loud = cfg.loudSound;
-    final snd = sound ?? cfg.sound;
-    final label = soundNames[snd] ?? snd;
+  static NotificationDetails _details(String title, String body, {String? sound}) {
+    final snd = sound ?? cfg.notifSound;
     return NotificationDetails(
       android: AndroidNotificationDetails(
-        _channelId(snd, loud),
-        'Reminders – $label${loud ? ' (loud)' : ''}',
-        channelDescription: 'Renewal and payment reminders',
+        _channelId(snd),
+        'Daily reminder – ${soundNames[snd] ?? snd}',
+        channelDescription: 'One daily list of renewals and payments',
         icon: 'ic_notify',
         color: const Color(0xFF2563EB),
         importance: Importance.max,
@@ -70,63 +115,108 @@ class Notifier {
         playSound: true,
         sound: snd == 'default' ? null : RawResourceAndroidNotificationSound(snd),
         enableVibration: true,
-        enableLights: true,
         category: AndroidNotificationCategory.reminder,
         visibility: NotificationVisibility.public,
+        ongoing: true,
+        autoCancel: true,
         ticker: title,
-        audioAttributesUsage:
-            loud ? AudioAttributesUsage.alarm : AudioAttributesUsage.notification,
-        additionalFlags: cfg.insistent ? Int32List.fromList(<int>[4]) : null,
-        styleInformation: MessagingStyleInformation(
-          const Person(name: 'Renewals', key: 'renewals_app'),
-          conversationTitle: title,
-          groupConversation: true,
-          messages: [
-            Message(body, time ?? DateTime.now(), Person(name: who.isEmpty ? 'Renewals' : who, key: who)),
-          ],
-        ),
+        styleInformation: BigTextStyleInformation(body, contentTitle: title),
       ),
     );
   }
 
-  static Future<void> showNow(String title, String body, {String? sound}) async {
-    await _plugin.show(_testNowId, title, body, _details(title, body, 'Test', sound: sound));
+  static Future<void> previewNotification(String sound) async {
+    const body = 'This is how your daily reminder will sound.';
+    final title = 'Sound: ${soundNames[sound] ?? sound}';
+    await _plugin.show(_testId, title, body, _details(title, body, sound: sound));
   }
 
-  /// Plays a sound by showing a short test notification on that sound's channel.
-  static Future<void> previewSound(String sound) async {
-    await showNow('Sound: ${soundNames[sound] ?? sound}', 'This is how your reminders will sound.',
-        sound: sound);
-  }
-
-  /// Removes old notification channels so only the chosen sound remains.
   static Future<void> cleanupChannels() async {
     final a = _android;
     if (a == null) return;
     try {
-      final keep = _channelId(cfg.sound, cfg.loudSound);
+      final keep = _channelId(cfg.notifSound);
       final channels = await a.getNotificationChannels() ?? [];
       for (final c in channels) {
-        if (c.id != keep && (c.id.startsWith('rm_') || c.id.startsWith('rm2_'))) {
-          await a.deleteNotificationChannel(c.id);
-        }
+        final ours = c.id.startsWith('rm_') || c.id.startsWith('rm2_') || c.id.startsWith('rm3_');
+        if (ours && c.id != keep) await a.deleteNotificationChannel(c.id);
       }
     } catch (e) {
       debugPrint('channel cleanup error: $e');
     }
   }
 
-  static Future<void> testLater(Duration after) async {
-    const body = 'This is a test. If you hear the sound, reminders work on your phone.';
-    final at = DateTime.now().add(after);
-    await _plugin.zonedSchedule(
-      _testLaterId,
-      'Test reminder',
-      body,
-      tz.TZDateTime.from(at, tz.UTC),
-      _details('Test reminder', body, 'Test', time: at),
-      androidScheduleMode: await _mode(),
+  // ---------- Alarm ----------
+  static AlarmSettings _alarm(int id, DateTime at, String title, String body, {String? sound}) {
+    final snd = sound ?? cfg.alarmSound;
+    return AlarmSettings(
+      id: id,
+      dateTime: at,
+      assetAudioPath: snd == 'default' ? null : 'assets/sounds/$snd.wav',
+      loopAudio: true,
+      vibrate: true,
+      warningNotificationOnKill: false,
+      androidFullScreenIntent: true,
+      androidStopAlarmOnTermination: false,
+      volumeSettings: VolumeSettings.fade(fadeDuration: const Duration(seconds: 3)),
+      notificationSettings: NotificationSettings(
+        title: title,
+        body: body,
+        stopButton: 'Stop',
+        icon: 'ic_notify',
+        iconColor: const Color(0xFF2563EB),
+        androidStopAlarmOnDismiss: false,
+      ),
     );
+  }
+
+  static Future<void> previewAlarm(String sound) async {
+    await Alarm.set(
+      alarmSettings: _alarm(_testAlarmId, DateTime.now().add(const Duration(seconds: 2)), 'Alarm test',
+          'Tap Stop or open the app to silence it.',
+          sound: sound),
+    );
+  }
+
+  static Future<void> stopTestAlarm() async {
+    try {
+      await Alarm.stop(_testAlarmId);
+    } catch (_) {}
+  }
+
+  static Future<void> testIn(Duration after) async {
+    final at = DateTime.now().add(after);
+    if (cfg.notifOn) {
+      const body = 'If you hear this, notifications work.';
+      await _plugin.zonedSchedule(
+        _testId,
+        'Test: daily reminder',
+        body,
+        tz.TZDateTime.from(at, tz.UTC),
+        _details('Test: daily reminder', body),
+        androidScheduleMode: await _mode(),
+      );
+    }
+    if (cfg.alarmOn) {
+      await Alarm.set(
+        alarmSettings: _alarm(_testAlarmId, at.add(const Duration(seconds: 20)), 'Test alarm',
+            'If you hear this, the alarm works. Open the app to stop it.'),
+      );
+    }
+  }
+
+  /// Called whenever the app is opened: stop ringing alarms, clear today's reminder.
+  static Future<void> onAppOpened() async {
+    try {
+      final now = DateTime.now();
+      for (final a in await Alarm.getAlarms()) {
+        if (!a.dateTime.isAfter(now)) await Alarm.stop(a.id);
+      }
+      await _plugin.cancel(dayId(today()));
+    } catch (e) {
+      debugPrint('onAppOpened error: $e');
+    }
+    await rescheduleAll();
   }
 
   static Future<AndroidScheduleMode> _mode() async {
@@ -136,6 +226,28 @@ class Notifier {
     } catch (_) {
       return AndroidScheduleMode.exactAllowWhileIdle;
     }
+  }
+
+  // ---------- Planning ----------
+  static DayPlan planFor(DateTime day, List<Sub> subs, List<Due> dues, List<Account> accounts) {
+    final p = DayPlan(day);
+    for (final s in subs) {
+      final n = daysBetween(day, s.expiry);
+      if (n < 0) {
+        p.overstaying.add(s);
+      } else if (cfg.reminderDays.contains(n)) {
+        p.expiring.putIfAbsent(n, () => []).add(s);
+      }
+    }
+    for (final d in dues) {
+      if (d.promised != null && daysBetween(day, d.promised!) <= 0) p.dues.add(d);
+    }
+    for (final a in accounts) {
+      if (a.expiry == null) continue;
+      final n = daysBetween(day, a.expiry!);
+      if (n >= 0 && n <= cfg.accountRemindDays) p.accounts.add(a);
+    }
+    return p;
   }
 
   static Future<void> rescheduleAll() async {
@@ -156,129 +268,62 @@ class Notifier {
     }
   }
 
-  static DateTime _at(DateTime day, int h, int m) => DateTime(day.year, day.month, day.day, h, m);
-
   static Future<void> _run() async {
     await cleanupChannels();
     final now = DateTime.now();
-    final items = <_Item>[];
     final subs = await DB.subs(active: true);
     final dues = (await DB.dues()).where((d) => d.isOpen).toList();
     final accounts = await DB.accounts();
-    final limit = now.add(const Duration(days: 60));
 
-    if (cfg.perItemAlerts) {
-      for (final s in subs) {
-        for (final before in cfg.reminderDays) {
-          final day = DateTime(s.expiry.year, s.expiry.month, s.expiry.day - before);
-          final t = _at(day, cfg.remindHour, cfg.remindMinute);
-          if (t.isAfter(now)) {
-            items.add(_Item(
-              t,
-              '⏰ Renewal reminder',
-              '${s.product} ${whenText(before).toLowerCase()} (${fmtDate(s.expiry)}). Tap to open.',
-              s.customerName,
-            ));
-          }
-        }
-      }
-
-      if (cfg.dueAlerts) {
-        for (final d in dues) {
-          final promised = d.promised;
-          if (promised == null) continue;
-          var day = promised;
-          for (var i = 0; i < 40; i++) {
-            final t = _at(day, cfg.remindHour, cfg.remindMinute);
-            if (t.isAfter(limit)) break;
-            if (t.isAfter(now)) {
-              final what = d.title.isEmpty ? '' : ' for ${d.title}';
-              items.add(_Item(
-                t,
-                '💰 Payment reminder',
-                '${money(d.remaining)} due$what. Promised date: ${fmtDate(promised)}.',
-                d.customerName,
-              ));
-            }
-            if (cfg.dueRepeatDays <= 0) break;
-            day = DateTime(day.year, day.month, day.day + cfg.dueRepeatDays);
-          }
-        }
-      }
-
-      for (final a in accounts) {
-        final exp = a.expiry;
-        if (exp == null) continue;
-        final befores = <int>{cfg.accountRemindDays, 0};
-        for (final before in befores) {
-          final day = DateTime(exp.year, exp.month, exp.day - before);
-          final t = _at(day, cfg.remindHour, cfg.remindMinute);
-          if (t.isAfter(now)) {
-            items.add(_Item(
-              t,
-              '🔑 My account to renew',
-              '${a.login.isEmpty ? a.service : a.login} – ${whenText(before).toLowerCase()} (${fmtDate(exp)}). Renew it before your customers lose access.',
-              a.service,
-            ));
-          }
-        }
-      }
-    }
-
-    if (cfg.summaryOn) {
-      final start = today();
-      for (var k = 0; k <= 30; k++) {
-        final day = DateTime(start.year, start.month, start.day + k);
-        final t = _at(day, cfg.summaryHour, cfg.summaryMinute);
-        if (!t.isAfter(now)) continue;
-        var expToday = 0, expTomorrow = 0, expired = 0;
-        for (final s in subs) {
-          final n = daysBetween(day, s.expiry);
-          if (n == 0) expToday++;
-          if (n == 1) expTomorrow++;
-          if (n < 0) expired++;
-        }
-        final duesToday = cfg.dueAlerts
-            ? dues.where((d) => d.promised != null && daysBetween(day, d.promised!) <= 0).length
-            : 0;
-        final accSoon = accounts.where((a) {
-          if (a.expiry == null) return false;
-          final n = daysBetween(day, a.expiry!);
-          return n >= 0 && n <= cfg.accountRemindDays;
-        }).length;
-        if (expToday + expTomorrow + expired + duesToday + accSoon == 0) continue;
-        final lines = <String>[
-          if (expToday > 0) 'Expires today: $expToday',
-          if (expTomorrow > 0) 'Expires tomorrow: $expTomorrow',
-          if (expired > 0) 'Already expired: $expired',
-          if (duesToday > 0) 'Money to collect: $duesToday',
-          if (accSoon > 0) 'My accounts to renew: $accSoon',
-        ];
-        items.add(_Item(t, '📋 Today: $expToday renewals, $duesToday payments', lines.join('\n'), 'Daily summary'));
-      }
-    }
-
-    items.sort((a, b) => a.time.compareTo(b.time));
-    final toSchedule = items.length > _maxScheduled ? items.sublist(0, _maxScheduled) : items;
-
-    // Cancel old plans (keeps notifications already on screen).
+    // Remove old plans (keeps tests and alarms ringing right now).
     final pending = await _plugin.pendingNotificationRequests();
     for (final p in pending) {
-      if (p.id == _testLaterId) continue;
-      await _plugin.cancel(p.id);
+      if (p.id != _testId) await _plugin.cancel(p.id);
+    }
+    try {
+      for (final a in await Alarm.getAlarms()) {
+        if (a.id != _testAlarmId && a.dateTime.isAfter(now)) await Alarm.stop(a.id);
+      }
+    } catch (e) {
+      debugPrint('alarm list error: $e');
     }
 
     final mode = await _mode();
-    for (var i = 0; i < toSchedule.length; i++) {
-      final it = toSchedule[i];
-      await _plugin.zonedSchedule(
-        i + 1,
-        it.title,
-        it.body,
-        tz.TZDateTime.from(it.time, tz.UTC),
-        _details(it.title, it.body, it.who, time: it.time),
-        androidScheduleMode: mode,
-      );
+    final start = today();
+    for (var k = 0; k <= _days; k++) {
+      final day = DateTime(start.year, start.month, start.day + k);
+      final plan = planFor(day, subs, dues, accounts);
+      if (plan.isEmpty) continue;
+      final id = dayId(day);
+
+      if (cfg.notifOn) {
+        final t = DateTime(day.year, day.month, day.day, cfg.notifHour, cfg.notifMinute);
+        if (t.isAfter(now)) {
+          await _plugin.zonedSchedule(
+            id,
+            plan.title,
+            plan.body,
+            tz.TZDateTime.from(t, tz.UTC),
+            _details(plan.title, plan.body),
+            androidScheduleMode: mode,
+          );
+        }
+      }
+      if (cfg.alarmOn) {
+        final t = DateTime(day.year, day.month, day.day, cfg.alarmHour, cfg.alarmMinute);
+        // Today's alarm is skipped once you have opened the app after the reminder.
+        final seenToday = k == 0 &&
+            cfg.notifOn &&
+            !DateTime(day.year, day.month, day.day, cfg.notifHour, cfg.notifMinute).isAfter(now);
+        if (t.isAfter(now) && !seenToday) {
+          try {
+            await Alarm.set(
+                alarmSettings: _alarm(id, t, '⏰ ${plan.title}', 'Open the app to see who. The alarm stops when you open it.'));
+          } catch (e) {
+            debugPrint('alarm set error: $e');
+          }
+        }
+      }
     }
   }
 }

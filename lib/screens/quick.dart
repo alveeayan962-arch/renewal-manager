@@ -2,24 +2,29 @@ import 'package:flutter/material.dart';
 
 import '../config.dart';
 import '../db.dart';
-import '../forms.dart';
 import '../utils.dart';
 import '../widgets.dart';
 
-/// One-screen fast entry, like Google Tasks: name, product, type, account, dates, price.
-class QuickAddPage extends StatefulWidget {
-  const QuickAddPage({super.key});
+/// Renewal note: who bought what, until when. No price.
+/// Used for new notes and for editing.
+class RenewalNotePage extends StatefulWidget {
+  const RenewalNotePage({super.key, this.sub, this.customer, this.accountId, this.profileId});
+
+  final Sub? sub;
+  final Customer? customer;
+  final int? accountId;
+  final int? profileId;
 
   @override
-  State<QuickAddPage> createState() => _QuickAddPageState();
+  State<RenewalNotePage> createState() => _RenewalNotePageState();
 }
 
-class _QuickAddPageState extends State<QuickAddPage> {
+class _RenewalNotePageState extends State<RenewalNotePage> {
   final name = TextEditingController();
   final phone = TextEditingController();
   final product = TextEditingController();
   final ownLogin = TextEditingController();
-  final price = TextEditingController();
+  final amount = TextEditingController();
   final note = TextEditingController();
 
   List<Customer> customers = [];
@@ -31,33 +36,81 @@ class _QuickAddPageState extends State<QuickAddPage> {
   List<Profile> profiles = [];
   Map<int, int> profileUsers = {};
   int? profileId;
+  int perProfile = 2;
 
   DateTime bought = today();
   String? duration;
   late DateTime expiry;
 
-  bool paid = true;
+  bool payLater = false;
   DateTime? promised;
   bool saving = false;
+
+  bool get isEdit => widget.sub != null;
 
   @override
   void initState() {
     super.initState();
-    duration = cfg.durations.contains('1 month')
-        ? '1 month'
-        : (cfg.durations.isNotEmpty ? cfg.durations.first : null);
-    _recalc();
+    final s = widget.sub;
+    if (s != null) {
+      name.text = s.customerName;
+      phone.text = s.phone;
+      product.text = s.product;
+      type = s.type;
+      ownLogin.text = s.login;
+      note.text = s.note;
+      bought = s.start;
+      expiry = s.expiry;
+      accountId = s.accountId;
+      profileId = s.profileId;
+      duration = null;
+      for (final d in cfg.durations) {
+        if (applyDuration(bought, d) == expiry) duration = d;
+      }
+    } else {
+      final c = widget.customer;
+      if (c != null) {
+        picked = c;
+        name.text = c.name;
+        phone.text = c.phone;
+      }
+      accountId = widget.accountId;
+      profileId = widget.profileId;
+      duration = cfg.durations.contains('1 month')
+          ? '1 month'
+          : (cfg.durations.isNotEmpty ? cfg.durations.first : null);
+      _recalc();
+    }
     DB.customers().then((v) {
-      if (mounted) setState(() => customers = v);
+      if (!mounted) return;
+      setState(() {
+        customers = v;
+        if (widget.sub != null) {
+          for (final c in v) {
+            if (c.id == widget.sub!.customerId) picked = c;
+          }
+        }
+      });
     });
     DB.accounts().then((v) {
-      if (mounted) setState(() => accounts = v);
+      if (!mounted) return;
+      setState(() => accounts = v);
+      final a = accountId;
+      if (a != null) {
+        for (final x in v) {
+          if (x.id == a && product.text.isEmpty) {
+            setState(() => product.text = x.service);
+            _applyProduct(x.service, keepAccount: true);
+          }
+        }
+        _selectAccount(a, keepProfile: true);
+      }
     });
   }
 
   @override
   void dispose() {
-    for (final c in [name, phone, product, ownLogin, price, note]) {
+    for (final c in [name, phone, product, ownLogin, amount, note]) {
       c.dispose();
     }
     super.dispose();
@@ -69,10 +122,34 @@ class _QuickAddPageState extends State<QuickAddPage> {
         DateTime(bought.year, bought.month + 1, bought.day);
   }
 
+  void _applyProduct(String v, {bool keepAccount = false}) {
+    final info = cfg.product(v);
+    setState(() {
+      product.text = v;
+      if (info != null) {
+        type = info.type;
+        if (cfg.durations.contains(info.duration)) {
+          duration = info.duration;
+          _recalc();
+        }
+        if (info.price > 0) amount.text = numText(info.price);
+        perProfile = info.perProfile;
+      }
+    });
+    if (!keepAccount) {
+      // Pick the only matching account automatically.
+      final same = accounts.where((a) => a.service.toLowerCase() == v.toLowerCase()).toList();
+      _selectAccount(same.length == 1 ? same.first.id : null);
+    }
+  }
+
   List<Customer> get _matches {
     final q = name.text.trim().toLowerCase();
     if (q.isEmpty || picked != null) return const [];
-    return customers.where((c) => c.name.toLowerCase().contains(q) || c.phone.contains(q)).take(5).toList();
+    return customers
+        .where((c) => c.name.toLowerCase().contains(q) || c.phone.contains(q))
+        .take(5)
+        .toList();
   }
 
   List<Account> get _accountsForProduct {
@@ -82,10 +159,10 @@ class _QuickAddPageState extends State<QuickAddPage> {
     return same.isEmpty ? accounts : same;
   }
 
-  Future<void> _selectAccount(int? id) async {
+  Future<void> _selectAccount(int? id, {bool keepProfile = false}) async {
     setState(() {
       accountId = id;
-      profileId = null;
+      if (!keepProfile) profileId = null;
       profiles = [];
       profileUsers = {};
     });
@@ -94,20 +171,50 @@ class _QuickAddPageState extends State<QuickAddPage> {
     final users = await DB.subs(accountId: id, active: true);
     final counts = <int, int>{};
     for (final u in users) {
+      if (u.id == widget.sub?.id) continue;
       final pid = u.profileId;
       if (pid != null) counts[pid] = (counts[pid] ?? 0) + 1;
+    }
+    Account? acc;
+    for (final a in accounts) {
+      if (a.id == id) acc = a;
     }
     if (!mounted || accountId != id) return;
     setState(() {
       profiles = ps;
       profileUsers = counts;
+      if (acc != null) perProfile = acc.slotsPerProfile;
+      // Suggest the first profile with a free spot.
+      if (profileId == null) {
+        for (final p in ps) {
+          if ((counts[p.id] ?? 0) < perProfile) {
+            profileId = p.id;
+            break;
+          }
+        }
+      }
+    });
+  }
+
+  Future<void> _fromContacts() async {
+    final ct = await pickContact(context);
+    if (ct == null) return;
+    Customer? match;
+    final p = normalizePhone(ct.phone);
+    for (final c in customers) {
+      if (p.isNotEmpty && normalizePhone(c.phone) == p) match = c;
+    }
+    setState(() {
+      picked = match;
+      name.text = match?.name ?? ct.name;
+      phone.text = match?.phone ?? ct.phone;
     });
   }
 
   Future<void> _save({bool another = false}) async {
     final n = name.text.trim();
     if (n.isEmpty) {
-      toast(context, 'Write the customer name');
+      toast(context, 'Write or pick the customer name');
       return;
     }
     if (product.text.trim().isEmpty) {
@@ -116,7 +223,6 @@ class _QuickAddPageState extends State<QuickAddPage> {
     }
     setState(() => saving = true);
 
-    // Find or create the customer.
     var c = picked;
     if (c == null) {
       for (final x in customers) {
@@ -131,15 +237,18 @@ class _QuickAddPageState extends State<QuickAddPage> {
       customerId = await DB.saveCustomer(Customer(name: n, phone: phone.text.trim()));
     } else {
       customerId = c.id!;
-      if (phone.text.trim().isNotEmpty && phone.text.trim() != c.phone) {
-        c.phone = phone.text.trim();
+      final ph = phone.text.trim();
+      if (ph != c.phone || n != c.name) {
+        c.phone = ph;
+        c.name = n;
         await DB.saveCustomer(c);
       }
     }
 
-    final p = parseNum(price.text);
     final shared = type == 'shared';
+    final old = widget.sub;
     await DB.saveSub(Sub(
+      id: old?.id,
       customerId: customerId,
       product: product.text.trim(),
       type: type,
@@ -148,14 +257,17 @@ class _QuickAddPageState extends State<QuickAddPage> {
       profileId: shared ? profileId : null,
       start: bought,
       expiry: expiry,
-      price: p,
+      price: old?.price ?? 0,
+      cost: old?.cost ?? 0,
+      active: old?.active ?? true,
       note: note.text.trim(),
     ));
-    if (!paid && p > 0) {
+    final a = parseNum(amount.text);
+    if (!isEdit && payLater && a > 0) {
       await DB.saveDue(Due(
         customerId: customerId,
         title: product.text.trim(),
-        total: p,
+        total: a,
         promised: promised,
         created: today(),
       ));
@@ -165,7 +277,7 @@ class _QuickAddPageState extends State<QuickAddPage> {
     final msg = 'Saved: $n · ${product.text.trim()} until ${fmtDate(expiry)}';
     if (another) {
       toast(context, msg);
-      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const QuickAddPage()));
+      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const RenewalNotePage()));
     } else {
       Navigator.pop(context);
       toast(context, msg);
@@ -177,31 +289,32 @@ class _QuickAddPageState extends State<QuickAddPage> {
     final matches = _matches;
     final accs = _accountsForProduct;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Quick add'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pushReplacement(
-                context, MaterialPageRoute(builder: (_) => const SaleForm())),
-            child: const Text('Full form'),
-          ),
-        ],
-      ),
+      appBar: AppBar(title: Text(isEdit ? 'Edit renewal note' : 'Renewal note')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
         children: [
           // ---- Customer ----
+          const FieldLabel('Customer'),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.contacts_outlined),
+              label: const Text('Pick from phone contacts'),
+              onPressed: _fromContacts,
+            ),
+          ),
+          const SizedBox(height: 10),
           TextField(
             controller: name,
-            autofocus: true,
             textCapitalization: TextCapitalization.words,
             decoration: InputDecoration(
-              labelText: 'Customer name',
+              labelText: 'Name (or type it)',
               border: const OutlineInputBorder(),
               prefixIcon: const Icon(Icons.person_outline),
               suffixIcon: picked == null
                   ? null
-                  : const Tooltip(message: 'Existing customer', child: Icon(Icons.check_circle, color: Colors.green)),
+                  : const Tooltip(
+                      message: 'Saved customer', child: Icon(Icons.check_circle, color: Colors.green)),
             ),
             onChanged: (_) => setState(() => picked = null),
           ),
@@ -229,7 +342,7 @@ class _QuickAddPageState extends State<QuickAddPage> {
             controller: phone,
             keyboardType: TextInputType.phone,
             decoration: const InputDecoration(
-              labelText: 'WhatsApp number (optional)',
+              labelText: 'WhatsApp number',
               border: OutlineInputBorder(),
               prefixIcon: Icon(Icons.phone_outlined),
             ),
@@ -237,14 +350,7 @@ class _QuickAddPageState extends State<QuickAddPage> {
 
           // ---- Product ----
           const FieldLabel('Product'),
-          ChoiceWrap(
-            options: cfg.products,
-            selected: product.text,
-            onSelected: (v) {
-              setState(() => product.text = v);
-              _selectAccount(null);
-            },
-          ),
+          ChoiceWrap(options: cfg.products, selected: product.text, onSelected: (v) => _applyProduct(v)),
           const SizedBox(height: 8),
           TextField(
             controller: product,
@@ -274,9 +380,9 @@ class _QuickAddPageState extends State<QuickAddPage> {
               ),
             ),
           ] else ...[
-            const FieldLabel('Which shared account'),
+            const FieldLabel('Which account'),
             if (accs.isEmpty)
-              const Text('No shared account saved yet. You can add it later in the Accounts tab.')
+              const Text('No shared account saved yet. Add it in the Accounts tab.')
             else
               Wrap(
                 spacing: 8,
@@ -298,15 +404,12 @@ class _QuickAddPageState extends State<QuickAddPage> {
                 children: [
                   for (final pr in profiles)
                     ChoiceChip(
-                      label: Text('${pr.name} (${profileUsers[pr.id] ?? 0})'),
+                      label: Text(
+                          '${pr.name}  ${profileUsers[pr.id] ?? 0}/$perProfile${(profileUsers[pr.id] ?? 0) >= perProfile ? ' full' : ''}'),
                       selected: profileId == pr.id,
                       onSelected: (_) => setState(() => profileId = profileId == pr.id ? null : pr.id),
                     ),
                 ],
-              ),
-              const Padding(
-                padding: EdgeInsets.only(top: 4),
-                child: Text('Number in ( ) = people already in that profile', style: TextStyle(fontSize: 12)),
               ),
             ],
           ],
@@ -321,7 +424,7 @@ class _QuickAddPageState extends State<QuickAddPage> {
                 selected: bought == today(),
                 onSelected: (_) => setState(() {
                   bought = today();
-                  _recalc();
+                  if (duration != null) _recalc();
                 }),
               ),
               ActionChip(
@@ -332,7 +435,7 @@ class _QuickAddPageState extends State<QuickAddPage> {
                   if (d == null) return;
                   setState(() {
                     bought = d;
-                    _recalc();
+                    if (duration != null) _recalc();
                   });
                 },
               ),
@@ -350,10 +453,11 @@ class _QuickAddPageState extends State<QuickAddPage> {
           const SizedBox(height: 10),
           Card(
             margin: EdgeInsets.zero,
+            color: Theme.of(context).colorScheme.primaryContainer,
             child: ListTile(
               leading: const Icon(Icons.event_available),
               title: Text('Ends on ${fmtDate(expiry)}', style: const TextStyle(fontWeight: FontWeight.bold)),
-              subtitle: const Text('Tap to change'),
+              subtitle: const Text('You get a reminder on this day. Tap to change.'),
               onTap: () async {
                 final d = await pickDate(context, expiry);
                 if (d == null) return;
@@ -365,47 +469,30 @@ class _QuickAddPageState extends State<QuickAddPage> {
             ),
           ),
 
-          // ---- Money ----
-          const FieldLabel('Price (optional)'),
-          TextField(
-            controller: price,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(
-              prefixText: '${cfg.currency} ',
-              border: const OutlineInputBorder(),
-              isDense: true,
-            ),
-          ),
-          const SizedBox(height: 8),
-          ChoiceWrap(
-            options: const ['Paid', 'Will pay later'],
-            selected: paid ? 'Paid' : 'Will pay later',
-            onSelected: (v) => setState(() => paid = v == 'Paid'),
-          ),
-          if (!paid) ...[
+          // ---- Pay later ----
+          if (!isEdit) ...[
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final n in const [1, 2, 3, 7])
-                  ChoiceChip(
-                    label: Text(n == 1 ? 'Tomorrow' : 'In $n days'),
-                    selected: promised != null && daysLeft(promised!) == n,
-                    onSelected: (_) => setState(() {
-                      final t = today();
-                      promised = DateTime(t.year, t.month, t.day + n);
-                    }),
-                  ),
-                ActionChip(
-                  avatar: const Icon(Icons.calendar_today_outlined, size: 18),
-                  label: Text(promised == null ? 'Pick date' : fmtDate(promised)),
-                  onPressed: () async {
-                    final d = await pickDate(context, promised);
-                    if (d != null) setState(() => promised = d);
-                  },
-                ),
-              ],
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: payLater,
+              onChanged: (v) => setState(() => payLater = v ?? false),
+              title: const Text('Will pay later'),
+              subtitle: const Text('Also adds a Due note'),
             ),
+            if (payLater) ...[
+              TextField(
+                controller: amount,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                  labelText: 'Amount',
+                  prefixText: '${cfg.currency} ',
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 8),
+              PromiseChips(value: promised, onChanged: (d) => setState(() => promised = d)),
+            ],
           ],
 
           const FieldLabel('Note (optional)'),
@@ -421,13 +508,15 @@ class _QuickAddPageState extends State<QuickAddPage> {
           padding: EdgeInsets.fromLTRB(16, 8, 16, 8 + MediaQuery.of(context).viewInsets.bottom),
           child: Row(
             children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: saving ? null : () => _save(another: true),
-                  child: const Text('Save + next'),
+              if (!isEdit) ...[
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: saving ? null : () => _save(another: true),
+                    child: const Text('Save + next'),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
+                const SizedBox(width: 12),
+              ],
               Expanded(
                 flex: 2,
                 child: SizedBox(
@@ -498,7 +587,6 @@ Future<void> showSubDetails(BuildContext context, Sub s) async {
             if (!s.isPersonal && s.profileName.isNotEmpty) row(Icons.person_pin_outlined, 'Profile', s.profileName),
             row(Icons.shopping_cart_outlined, 'Bought on', fmtDate(s.start)),
             row(Icons.event_outlined, 'Ends on', fmtDate(s.expiry)),
-            if (s.price > 0) row(Icons.payments_outlined, 'Price', money(s.price)),
             if (s.phone.isNotEmpty) row(Icons.phone_outlined, 'WhatsApp', s.phone),
             if (s.note.isNotEmpty) row(Icons.notes, 'Note', s.note),
             const SizedBox(height: 8),
@@ -519,15 +607,28 @@ Future<void> showSubDetails(BuildContext context, Sub s) async {
                     label: Text(s.active ? 'Renewed' : 'Renew again'),
                     onPressed: () {
                       Navigator.pop(c);
-                      showRenewSheet(context, s);
+                      if (s.active) {
+                        quickRenew(context, s);
+                      } else {
+                        showRenewSheet(context, s);
+                      }
                     },
                   ),
+                  if (s.active)
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.close),
+                      label: const Text('Not renewing'),
+                      onPressed: () {
+                        Navigator.pop(c);
+                        notRenewing(context, s);
+                      },
+                    ),
                   OutlinedButton.icon(
                     icon: const Icon(Icons.edit_outlined),
                     label: const Text('Edit'),
                     onPressed: () {
                       Navigator.pop(c);
-                      push<void>(context, SaleForm(sub: s));
+                      push<void>(context, RenewalNotePage(sub: s));
                     },
                   ),
                   OutlinedButton.icon(

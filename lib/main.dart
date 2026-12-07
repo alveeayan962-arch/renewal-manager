@@ -3,9 +3,9 @@ import 'package:flutter/material.dart';
 import 'config.dart';
 import 'notify.dart';
 import 'screens/accounts.dart';
-import 'screens/customers.dart';
 import 'screens/dues.dart';
-import 'screens/home.dart';
+import 'screens/renewals.dart';
+import 'screens/today.dart';
 import 'screens/lock.dart';
 import 'screens/settings.dart';
 import 'widgets.dart';
@@ -15,8 +15,8 @@ Future<void> main() async {
   await cfg.load();
   await Notifier.init();
   runApp(const RenewalApp());
-  // Keep the next 30 days of reminders planned.
-  Notifier.rescheduleAll();
+  // Stop a ringing alarm and plan the next 30 days.
+  Notifier.onAppOpened();
 }
 
 ThemeData _theme(Brightness b) => ThemeData(
@@ -105,7 +105,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         Navigator.of(context).popUntil((r) => r.isFirst);
         setState(() => locked = true);
       }
-      Notifier.rescheduleAll();
+      Notifier.onAppOpened();
     }
   }
 
@@ -115,21 +115,21 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     return Scaffold(
       body: IndexedStack(
         index: tab,
-        children: const [HomeTab(), CustomersTab(), AccountsTab(), DuesTab()],
+        children: const [TodayTab(), RenewalsTab(), DuesTab(), AccountsTab()],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
         onDestinationSelected: (i) => setState(() => tab = i),
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
+          NavigationDestination(icon: Icon(Icons.today_outlined), selectedIcon: Icon(Icons.today), label: 'Today'),
           NavigationDestination(
-              icon: Icon(Icons.people_outline), selectedIcon: Icon(Icons.people), label: 'Customers'),
+              icon: Icon(Icons.autorenew_outlined), selectedIcon: Icon(Icons.autorenew), label: 'Renewals'),
+          NavigationDestination(
+              icon: Icon(Icons.payments_outlined), selectedIcon: Icon(Icons.payments), label: 'Due'),
           NavigationDestination(
               icon: Icon(Icons.manage_accounts_outlined),
               selectedIcon: Icon(Icons.manage_accounts),
               label: 'Accounts'),
-          NavigationDestination(
-              icon: Icon(Icons.payments_outlined), selectedIcon: Icon(Icons.payments), label: 'Dues'),
         ],
       ),
     );

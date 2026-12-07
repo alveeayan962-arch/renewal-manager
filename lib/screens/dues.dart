@@ -4,6 +4,7 @@ import '../db.dart';
 import '../forms.dart';
 import '../utils.dart';
 import '../widgets.dart';
+import 'due_note.dart';
 
 class DuesTab extends StatefulWidget {
   const DuesTab({super.key});
@@ -18,11 +19,11 @@ class _DuesTabState extends State<DuesTab> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Dues (baki)'), actions: [settingsButton(context)]),
+      appBar: AppBar(title: const Text('Due'), actions: [settingsButton(context)]),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => push<void>(context, const DueForm()),
+        onPressed: () => push<void>(context, const DueNotePage()),
         icon: const Icon(Icons.add),
-        label: const Text('New due'),
+        label: const Text('Due note'),
       ),
       body: DataView<List<Due>>(
         load: () => DB.dues(),
@@ -125,7 +126,7 @@ class DuePage extends StatelessWidget {
               IconButton(
                 tooltip: 'Edit',
                 icon: const Icon(Icons.edit_outlined),
-                onPressed: () => push<void>(context, DueForm(due: d)),
+                onPressed: () => push<void>(context, DueNotePage(due: d)),
               ),
               IconButton(
                 tooltip: 'Delete',

@@ -1,7 +1,7 @@
 name: renewal_manager
 description: Personal subscription renewal manager.
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+1
 
 environment:
   sdk: ^3.5.0
@@ -14,6 +14,9 @@ dependencies:
   flutter_local_notifications: ^19.4.0
   timezone: ^0.10.0
   url_launcher: ^6.3.1
+  alarm: ^5.15.0
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/sounds/

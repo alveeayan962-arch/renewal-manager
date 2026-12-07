@@ -10,42 +10,35 @@ class _Step {
 }
 
 const List<_Step> _steps = [
-  _Step(Icons.bolt, 'Fastest way – Quick add', [
-    'On Home tap the blue "Quick add" button.',
-    'Write the customer name (old customers show up – tap to choose).',
-    'Tap the product, Shared or Personal, the account and profile.',
-    'Tap how long (1 month...). The end date is set for you. Tap Save.',
-    'Tap any customer in a list to see all details.',
-  ]),
-  _Step(Icons.manage_accounts_outlined, 'Step 1 – Add your shared account', [
-    'Go to the Accounts tab (bottom).',
-    'Tap the + button.',
-    'Choose the service (Netflix, ChatGPT...), write the email and password.',
-    'Write how many profiles it has and how many people per profile. Tap Save.',
-  ]),
-  _Step(Icons.person_add_alt_1_outlined, 'Step 2 – Add a customer to a profile', [
-    'Open the account. Under a profile tap "Add user to Profile 1".',
-    'Tap "Choose customer" → "New customer". Write name and WhatsApp number. Save.',
-    'Tap how long they bought (1 month, 3 months...). The end date is set for you.',
-    'Write the price. If they will pay later, choose "Not paid" and the date. Tap Save.',
-    'No shared account? Use Home → Add → New sale.',
-  ]),
-  _Step(Icons.home_outlined, 'Step 3 – Every day, open Home', [
-    'Home shows who expires today, tomorrow and in the next 7 days.',
+  _Step(Icons.today_outlined, 'Today tab – what to do now', [
+    'Shows who ends today, tomorrow and in 7 days, and who is using extra days.',
     'Green chat button = WhatsApp opens with the message ready. You only press Send.',
-    'Customer paid again? Tap ⋮ → Renewed.',
-    'Customer will not continue? Tap ⋮ → Stop.',
+    'Customer paid again? Tap ✅ Renewed. The new end date is set for you (Undo is shown).',
+    'Customer will not continue? Tap ❌ Not renewing. They move to Old customers.',
   ]),
-  _Step(Icons.payments_outlined, 'Step 4 – Money to collect (baki)', [
-    'The Dues tab shows who owes you money and how much.',
-    'When they pay, tap ⋮ → Add payment. Part payments are OK.',
-    'The app reminds you on the date they promised, until they pay.',
+  _Step(Icons.add_circle_outline, 'Add a note – tap Add', [
+    'Renewal note: pick the customer from contacts (or type), tap the product, account and profile.',
+    'Tap how long (1 month...). The end date is set for you. Tap Save.',
+    'Due note: who, how much, for what, and when they will pay.',
   ]),
-  _Step(Icons.notifications_active_outlined, 'Step 5 – Reminders', [
-    'The app rings even when it is closed.',
-    'Settings → Reminder sound: choose from 14 sounds.',
-    'Settings → change the days and time of reminders.',
-    'Do the Phone setup guide once, or your phone may block reminders.',
+  _Step(Icons.autorenew, 'Renewals tab', [
+    'All renewal notes. Search by name, number or product.',
+    'Old customers: people who did not renew. Tap ⋮ → Renew again any time.',
+    'Tap any note to see all details and copy login/password.',
+  ]),
+  _Step(Icons.payments_outlined, 'Due tab', [
+    'Who owes you money and how much.',
+    'Green chat button sends a payment message. When they pay: ⋮ → Add payment.',
+  ]),
+  _Step(Icons.manage_accounts_outlined, 'Accounts tab', [
+    'Your shared accounts with every profile and who is in it.',
+    'Add user to a profile straight from the account.',
+    'Set your account end date – you get reminded before it ends.',
+  ]),
+  _Step(Icons.alarm, 'Daily reminder', [
+    'Once a day: one notification with the full list, then one alarm.',
+    'The alarm rings until you open the app or tap Stop.',
+    'Settings → change times and sounds. Settings → Products → set usual length and price.',
   ]),
 ];
 

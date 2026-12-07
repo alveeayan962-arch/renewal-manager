@@ -5,6 +5,7 @@ import '../db.dart';
 import '../forms.dart';
 import '../utils.dart';
 import '../widgets.dart';
+import 'quick.dart';
 
 class AccountsTab extends StatelessWidget {
   const AccountsTab({super.key});
@@ -165,7 +166,7 @@ class _AccountPageState extends State<AccountPage> {
                         TextButton.icon(
                           icon: const Icon(Icons.person_add_alt_1),
                           label: const Text('Add user'),
-                          onPressed: () => push<void>(context, SaleForm(accountId: a.id)),
+                          onPressed: () => push<void>(context, RenewalNotePage(accountId: a.id)),
                         ),
                     ],
                   ),
@@ -320,7 +321,7 @@ class _ProfileCard extends StatelessWidget {
             label: Text('Add user to ${profile.name}'),
             onPressed: () => push<void>(
               context,
-              SaleForm(accountId: account.id, profileId: profile.id),
+              RenewalNotePage(accountId: account.id, profileId: profile.id),
             ),
           ),
         ],

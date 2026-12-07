@@ -63,131 +63,91 @@ class _SettingsPageState extends State<SettingsPage> {
                 'Same as phone'),
             onTap: _pickTheme,
           ),
-          const SectionTitle('Reminders'),
-          ListTile(
-            leading: const Icon(Icons.event_repeat),
-            title: const Text('Remind me before expiry'),
-            subtitle: Text(days.isEmpty
-                ? 'Off'
-                : '${days.map((d) => d == 0 ? 'on the day' : '$d day${d == 1 ? '' : 's'} before').join(', ')}'),
-            onTap: () async {
-              final r = await askText(context, 'Days before expiry',
-                  initial: days.join(', '), hint: 'e.g. 2, 1, 0   (0 = on the day)');
-              if (r == null) return;
-              final list = r
-                  .split(RegExp(r'[,\s]+'))
-                  .map((e) => int.tryParse(e.trim()))
-                  .whereType<int>()
-                  .where((e) => e >= 0 && e <= 60)
-                  .toSet()
-                  .toList();
-              cfg.reminderDays = list;
-              await _saved();
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.schedule),
-            title: const Text('Reminder time'),
-            subtitle: Text(fmtTime(cfg.remindHour, cfg.remindMinute)),
-            onTap: () => _pickTime(cfg.remindHour, cfg.remindMinute, (h, m) {
-              cfg.remindHour = h;
-              cfg.remindMinute = m;
-            }),
+          const SectionTitle('Daily reminder'),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text('Once a day you get one notification with everyone to renew and every payment to '
+                'collect, then one alarm. Opening the app stops the alarm.'),
           ),
           SwitchListTile(
             secondary: const Icon(Icons.notifications_active_outlined),
-            title: const Text('Alert for each customer'),
-            subtitle: const Text('One notification for every renewal and payment'),
-            value: cfg.perItemAlerts,
+            title: const Text('Daily notification'),
+            value: cfg.notifOn,
             onChanged: (v) {
-              cfg.perItemAlerts = v;
+              cfg.notifOn = v;
               _saved();
             },
           ),
-          SwitchListTile(
-            secondary: const Icon(Icons.summarize_outlined),
-            title: const Text('Daily summary'),
-            subtitle: const Text('One notification with today\'s count'),
-            value: cfg.summaryOn,
-            onChanged: (v) {
-              cfg.summaryOn = v;
-              _saved();
-            },
-          ),
-          if (cfg.summaryOn)
+          if (cfg.notifOn) ...[
             ListTile(
               leading: const SizedBox(width: 24),
-              title: const Text('Summary time'),
-              subtitle: Text(fmtTime(cfg.summaryHour, cfg.summaryMinute)),
-              onTap: () => _pickTime(cfg.summaryHour, cfg.summaryMinute, (h, m) {
-                cfg.summaryHour = h;
-                cfg.summaryMinute = m;
+              title: const Text('Notification time'),
+              subtitle: Text(fmtTime(cfg.notifHour, cfg.notifMinute)),
+              onTap: () => _pickTime(cfg.notifHour, cfg.notifMinute, (h, m) {
+                cfg.notifHour = h;
+                cfg.notifMinute = m;
               }),
             ),
+            ListTile(
+              leading: const SizedBox(width: 24),
+              title: const Text('Notification sound'),
+              subtitle: Text(soundNames[cfg.notifSound] ?? cfg.notifSound),
+              onTap: () async {
+                await push<void>(context, const SoundPage(alarm: false));
+                if (mounted) setState(() {});
+              },
+            ),
+          ],
           SwitchListTile(
-            secondary: const Icon(Icons.payments_outlined),
-            title: const Text('Payment reminders'),
-            subtitle: const Text('Remind me on the day a customer promised to pay'),
-            value: cfg.dueAlerts,
+            secondary: const Icon(Icons.alarm),
+            title: const Text('Daily alarm'),
+            subtitle: const Text('Rings until you open the app or tap Stop'),
+            value: cfg.alarmOn,
             onChanged: (v) {
-              cfg.dueAlerts = v;
+              cfg.alarmOn = v;
               _saved();
             },
           ),
-          if (cfg.dueAlerts)
+          if (cfg.alarmOn) ...[
             ListTile(
               leading: const SizedBox(width: 24),
-              title: const Text('Remind again if not paid'),
-              subtitle: Text(cfg.dueRepeatDays == 0
-                  ? 'Only once'
-                  : 'Every ${cfg.dueRepeatDays} day${cfg.dueRepeatDays == 1 ? '' : 's'} until paid'),
-              onTap: () => _askNumber('Remind again every how many days?', cfg.dueRepeatDays,
-                  '0 = only once', (v) => cfg.dueRepeatDays = v),
+              title: const Text('Alarm time'),
+              subtitle: Text('${fmtTime(cfg.alarmHour, cfg.alarmMinute)}'
+                  '${cfg.notifOn ? '  ·  skipped if you already opened the app after the notification' : ''}'),
+              onTap: () => _pickTime(cfg.alarmHour, cfg.alarmMinute, (h, m) {
+                cfg.alarmHour = h;
+                cfg.alarmMinute = m;
+              }),
             ),
+            ListTile(
+              leading: const SizedBox(width: 24),
+              title: const Text('Alarm sound'),
+              subtitle: Text(soundNames[cfg.alarmSound] ?? cfg.alarmSound),
+              onTap: () async {
+                await push<void>(context, const SoundPage(alarm: true));
+                if (mounted) setState(() {});
+              },
+            ),
+          ],
+          ListTile(
+            leading: const Icon(Icons.event_repeat),
+            title: const Text('Tell me before the end date'),
+            subtitle: Text(days.isEmpty
+                ? 'Only after it ends'
+                : days.map((d) => d == 0 ? 'on the day' : '$d day${d == 1 ? '' : 's'} before').join(', ')),
+            onTap: _pickDays,
+          ),
           ListTile(
             leading: const Icon(Icons.manage_accounts_outlined),
             title: const Text('My account reminder'),
-            subtitle: Text('${cfg.accountRemindDays} days before my supplier account expires'),
-            onTap: () => _askNumber('Days before my account expires', cfg.accountRemindDays, 'e.g. 3',
+            subtitle: Text('${cfg.accountRemindDays} days before my shared account ends'),
+            onTap: () => _askNumber('Days before my account ends', cfg.accountRemindDays, 'e.g. 3',
                 (v) => cfg.accountRemindDays = v),
           ),
-          const SectionTitle('Sound'),
-          ListTile(
-            leading: const Icon(Icons.music_note_outlined),
-            title: const Text('Reminder sound'),
-            subtitle: Text(soundNames[cfg.sound] ?? cfg.sound),
-            onTap: () async {
-              await push<void>(context, const SoundPage());
-              if (mounted) setState(() {});
-            },
-          ),
-          SwitchListTile(
-            secondary: const Icon(Icons.volume_up_outlined),
-            title: const Text('Loud alarm sound'),
-            subtitle: const Text('Uses alarm volume, so you hear it even if notifications are quiet'),
-            value: cfg.loudSound,
-            onChanged: (v) {
-              cfg.loudSound = v;
-              _saved();
-            },
-          ),
-          SwitchListTile(
-            secondary: const Icon(Icons.repeat),
-            title: const Text('Keep ringing until I check'),
-            subtitle: const Text('Sound repeats until you open or swipe the notification'),
-            value: cfg.insistent,
-            onChanged: (v) {
-              cfg.insistent = v;
-              _saved();
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.notifications_outlined),
-            title: const Text('Test notification now'),
-            onTap: () async {
-              await Notifier.askPermissions();
-              await Notifier.showNow('Test reminder', 'Reminders are working. 👍');
-            },
+          const ListTile(
+            leading: Icon(Icons.info_outline),
+            title: Text('Extra days and late payments'),
+            subtitle: Text('Customers using extra days and late payments are in the reminder every day until you act.'),
           ),
           ListTile(
             leading: const Icon(Icons.timer_outlined),
@@ -195,18 +155,26 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: const Text('Tap, then close the app and lock the phone'),
             onTap: () async {
               await Notifier.askPermissions();
-              await Notifier.testLater(const Duration(minutes: 1));
-              if (context.mounted) toast(context, 'Test set for 1 minute from now. Close the app.');
+              await Notifier.testIn(const Duration(minutes: 1));
+              if (context.mounted) toast(context, 'Test set. Close the app and lock the phone.');
             },
           ),
           ListTile(
             leading: const Icon(Icons.phonelink_setup),
             title: const Text('Phone setup guide'),
-            subtitle: const Text('Do this once so reminders always come (Vivo etc.)'),
+            subtitle: const Text('Do this once so the alarm always rings (Vivo etc.)'),
             onTap: () => push<void>(context, const SetupGuidePage()),
           ),
-          const SectionTitle('Lists'),
-          _listTile('Products', Icons.shopping_bag_outlined, cfg.products, (v) => cfg.products = v),
+          const SectionTitle('Products & lists'),
+          ListTile(
+            leading: const Icon(Icons.shopping_bag_outlined),
+            title: const Text('Products'),
+            subtitle: Text(cfg.products.join(', '), maxLines: 1, overflow: TextOverflow.ellipsis),
+            onTap: () async {
+              await push<void>(context, const ProductsPage());
+              if (mounted) setState(() {});
+            },
+          ),
           _listTile('Durations', Icons.timelapse, cfg.durations, (v) => cfg.durations = v,
               help: 'Write like: 7 days, 2 weeks, 1 month, 3 months, 1 year', validate: isValidDuration),
           _listTile('Payment methods', Icons.account_balance_wallet_outlined, cfg.methods,
@@ -268,6 +236,21 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
     );
+  }
+
+  Future<void> _pickDays() async {
+    final days = [...cfg.reminderDays]..sort((a, b) => b.compareTo(a));
+    final r = await askText(context, 'Days before the end date',
+        initial: days.join(', '), hint: 'e.g. 2, 1, 0   (0 = on the day)');
+    if (r == null) return;
+    cfg.reminderDays = r
+        .split(RegExp(r'[,\s]+'))
+        .map((e) => int.tryParse(e.trim()))
+        .whereType<int>()
+        .where((e) => e >= 0 && e <= 60)
+        .toSet()
+        .toList();
+    await _saved();
   }
 
   Future<void> _pickTheme() async {
@@ -564,12 +547,14 @@ class SetupGuidePage extends StatelessWidget {
         'Phone Settings → Apps → Autostart (on some Vivo: i Manager → App management → Autostart) → turn on Renewals.'),
     ('Allow alarms & reminders',
         'Phone Settings → Apps → Special app access → Alarms & reminders → Renewals → Allow.'),
-    ('Notification sound',
-        'Phone Settings → Notifications & status bar → App notifications → Renewals → turn ON Allow notifications, Sound, Vibration, Banners (pop-up) and Lock screen. Tap the "Reminders" category and turn those on too.'),
+    ('Allow full screen alerts',
+        'Phone Settings → Apps → Special app access → Full screen notifications (or "Display over other apps") → Renewals → Allow.'),
+    ('Notification sound on',
+        'Phone Settings → Notifications & status bar → App notifications → Renewals → turn ON Sound, Banners (pop-up) and Lock screen.'),
     ('Lock the app in Recents',
         'Open recent apps, pull down the Renewals card (or tap the lock icon) so it is not cleared.'),
     ('Test it',
-        'Tap "Test in 1 minute", close the app, lock the phone and wait. You should hear the alarm sound.'),
+        'Tap "Test in 1 minute", close the app, lock the phone and wait. You should get the notification, then the alarm.'),
   ];
 
   @override
@@ -604,7 +589,7 @@ class SetupGuidePage extends StatelessWidget {
             label: const Text('Test in 1 minute'),
             onPressed: () async {
               await Notifier.askPermissions();
-              await Notifier.testLater(const Duration(minutes: 1));
+              await Notifier.testIn(const Duration(minutes: 1));
               if (context.mounted) toast(context, 'Test set. Close the app and lock the phone.');
             },
           ),
@@ -619,43 +604,246 @@ class SetupGuidePage extends StatelessWidget {
 
 
 class SoundPage extends StatefulWidget {
-  const SoundPage({super.key});
+  const SoundPage({super.key, required this.alarm});
+
+  final bool alarm;
 
   @override
   State<SoundPage> createState() => _SoundPageState();
 }
 
 class _SoundPageState extends State<SoundPage> {
+  String get current => widget.alarm ? cfg.alarmSound : cfg.notifSound;
+
+  Future<void> _play(String id) async {
+    await Notifier.askPermissions();
+    if (widget.alarm) {
+      await Notifier.previewAlarm(id);
+      if (mounted) toast(context, 'Playing… tap Stop on the alarm notification, or press Stop here.');
+    } else {
+      await Notifier.previewNotification(id);
+    }
+  }
+
+  @override
+  void dispose() {
+    if (widget.alarm) Notifier.stopTestAlarm();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Reminder sound')),
+      appBar: AppBar(
+        title: Text(widget.alarm ? 'Alarm sound' : 'Notification sound'),
+        actions: [
+          if (widget.alarm)
+            TextButton.icon(
+              icon: const Icon(Icons.stop_circle_outlined),
+              label: const Text('Stop'),
+              onPressed: () => Notifier.stopTestAlarm(),
+            ),
+        ],
+      ),
       body: ListView(
         children: [
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Text('Tap a sound to hear it and choose it. Make sure your phone is not on silent.'),
+            child: Text('Tap a sound to choose it and hear it. Make sure the phone is not on silent.'),
           ),
           for (final e in soundNames.entries)
             ListTile(
               leading: Icon(
-                cfg.sound == e.key ? Icons.check_circle : Icons.music_note_outlined,
-                color: cfg.sound == e.key ? Theme.of(context).colorScheme.primary : null,
+                current == e.key ? Icons.check_circle : Icons.music_note_outlined,
+                color: current == e.key ? Theme.of(context).colorScheme.primary : null,
               ),
               title: Text(e.value),
               trailing: IconButton(
                 tooltip: 'Play',
                 icon: const Icon(Icons.play_circle_outline),
-                onPressed: () => Notifier.previewSound(e.key),
+                onPressed: () => _play(e.key),
               ),
               onTap: () async {
-                setState(() => cfg.sound = e.key);
+                setState(() {
+                  if (widget.alarm) {
+                    cfg.alarmSound = e.key;
+                  } else {
+                    cfg.notifSound = e.key;
+                  }
+                });
                 await cfg.save();
                 dataChanged();
-                await Notifier.askPermissions();
-                await Notifier.previewSound(e.key);
+                await _play(e.key);
               },
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class ProductsPage extends StatefulWidget {
+  const ProductsPage({super.key});
+
+  @override
+  State<ProductsPage> createState() => _ProductsPageState();
+}
+
+class _ProductsPageState extends State<ProductsPage> {
+  Future<void> _edit(ProductInfo? p) async {
+    final r = await push<ProductInfo>(context, ProductEditPage(product: p));
+    if (r == null) return;
+    setState(() {
+      if (p == null) cfg.productInfos.add(r);
+    });
+    await cfg.save();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = cfg.productInfos;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Products')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _edit(null),
+        icon: const Icon(Icons.add),
+        label: const Text('Add product'),
+      ),
+      body: ReorderableListView(
+        padding: const EdgeInsets.only(bottom: 90),
+        header: const Padding(
+          padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child: Text('Set each product once. Notes and accounts then fill themselves in. '
+              'Hold and drag to change the order.'),
+        ),
+        onReorder: (from, to) async {
+          setState(() {
+            if (to > from) to--;
+            final it = list.removeAt(from);
+            list.insert(to, it);
+          });
+          await cfg.save();
+        },
+        children: [
+          for (final p in list)
+            ListTile(
+              key: ObjectKey(p),
+              leading: CircleAvatar(child: Text(p.name.isEmpty ? '?' : p.name[0].toUpperCase())),
+              title: Text(p.name),
+              subtitle: Text([
+                p.type == 'personal' ? 'Personal' : 'Shared',
+                p.duration,
+                if (p.price > 0) money(p.price),
+                if (p.type == 'shared' && p.profiles > 0) '${p.profiles} profiles × ${p.perProfile}',
+              ].join(' · ')),
+              trailing: IconButton(
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () async {
+                  if (!await confirm(context, 'Delete ${p.name}?', 'Old notes keep their product name.')) return;
+                  setState(() => list.remove(p));
+                  await cfg.save();
+                },
+              ),
+              onTap: () => _edit(p),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class ProductEditPage extends StatefulWidget {
+  const ProductEditPage({super.key, this.product});
+
+  final ProductInfo? product;
+
+  @override
+  State<ProductEditPage> createState() => _ProductEditPageState();
+}
+
+class _ProductEditPageState extends State<ProductEditPage> {
+  late final name = TextEditingController(text: widget.product?.name ?? '');
+  late final price = TextEditingController(text: numText(widget.product?.price ?? 0));
+  late String type = widget.product?.type ?? 'shared';
+  late String duration = widget.product?.duration ?? '1 month';
+  late int profiles = widget.product?.profiles ?? 5;
+  late int perProfile = widget.product?.perProfile ?? 2;
+
+  @override
+  void dispose() {
+    name.dispose();
+    price.dispose();
+    super.dispose();
+  }
+
+  Widget _counter(String label, int value, int min, ValueChanged<int> onChanged) {
+    return Row(
+      children: [
+        Expanded(child: Text(label)),
+        IconButton.outlined(
+            onPressed: value > min ? () => onChanged(value - 1) : null, icon: const Icon(Icons.remove)),
+        SizedBox(width: 44, child: Text('$value', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18))),
+        IconButton.outlined(onPressed: () => onChanged(value + 1), icon: const Icon(Icons.add)),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.product == null ? 'Add product' : 'Edit product')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          TextField(
+            controller: name,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(labelText: 'Product name', border: OutlineInputBorder()),
+          ),
+          const FieldLabel('Usually sold as'),
+          ChoiceWrap(
+            options: const ['Shared', 'Personal'],
+            selected: type == 'personal' ? 'Personal' : 'Shared',
+            onSelected: (v) => setState(() => type = v.toLowerCase()),
+          ),
+          const FieldLabel('Usual length'),
+          ChoiceWrap(options: cfg.durations, selected: duration, onSelected: (v) => setState(() => duration = v)),
+          const FieldLabel('Usual price (for Due notes)'),
+          TextField(
+            controller: price,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(prefixText: '${cfg.currency} ', border: const OutlineInputBorder()),
+          ),
+          if (type == 'shared') ...[
+            const FieldLabel('New shared account of this product has'),
+            _counter('Profiles (0 = no profiles)', profiles, 0, (v) => setState(() => profiles = v)),
+            const SizedBox(height: 8),
+            _counter('People per profile', perProfile, 1, (v) => setState(() => perProfile = v)),
+          ],
+          Padding(
+            padding: const EdgeInsets.only(top: 28),
+            child: SizedBox(
+              height: 52,
+              child: FilledButton(
+                onPressed: () {
+                  if (name.text.trim().isEmpty) {
+                    toast(context, 'Write the product name');
+                    return;
+                  }
+                  final p = widget.product ?? ProductInfo(name: '');
+                  p.name = name.text.trim();
+                  p.type = type;
+                  p.duration = duration;
+                  p.price = parseNum(price.text);
+                  p.profiles = profiles;
+                  p.perProfile = perProfile;
+                  Navigator.pop(context, p);
+                },
+                child: const Text('Save'),
+              ),
+            ),
+          ),
         ],
       ),
     );

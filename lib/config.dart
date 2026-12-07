@@ -5,68 +5,115 @@ import 'package:flutter/foundation.dart';
 import 'db.dart';
 
 const String defaultRenewTpl =
-    'আসসালামু আলাইকুম {name},\nআপনার {product} সাবস্ক্রিপশনের মেয়াদ {date} তারিখে শেষ হবে। রিনিউ করতে চাইলে জানাবেন।\nরিনিউ মূল্য: {price}\nধন্যবাদ।';
+    'আসসালামু আলাইকুম {name},\nআপনার {product} সাবস্ক্রিপশনের মেয়াদ {date} তারিখে শেষ হবে। রিনিউ করতে চাইলে জানাবেন।\nধন্যবাদ।';
 const String defaultDueTpl =
-    'আসসালামু আলাইকুম {name},\nআপনার {product} বাবদ {amount} পেমেন্ট বাকি আছে। সুবিধামতো পেমেন্ট করে দিলে কৃতজ্ঞ থাকব।\nধন্যবাদ।';
+    'আসসালামু আলাইকুম {name},\nআপনার {product} বাবদ {amount} পেমেন্ট বাকি রয়েছে। দয়া করে পেমেন্টটি পরিশোধ করুন।\nধন্যবাদ।';
 const String defaultAccountTpl =
     'আসসালামু আলাইকুম {name},\nআপনার {product} অ্যাকাউন্টের নতুন তথ্য:\nEmail: {login}\nPassword: {password}\nProfile: {profile}\nধন্যবাদ।';
 
-/// Built-in reminder sounds (files in android/app/src/main/res/raw).
+const String _oldRenewTpl =
+    'আসসালামু আলাইকুম {name},\nআপনার {product} সাবস্ক্রিপশনের মেয়াদ {date} তারিখে শেষ হবে। রিনিউ করতে চাইলে জানাবেন।\nরিনিউ মূল্য: {price}\nধন্যবাদ।';
+const String _oldDueTpl =
+    'আসসালামু আলাইকুম {name},\nআপনার {product} বাবদ {amount} পেমেন্ট বাকি আছে। সুবিধামতো পেমেন্ট করে দিলে কৃতজ্ঞ থাকব।\nধন্যবাদ।';
+
+/// Built-in modern tones. Files: android/app/src/main/res/raw (notification)
+/// and assets/sounds (alarm).
 const Map<String, String> soundNames = {
-  'tone_classic_alarm': 'Classic alarm',
-  'tone_alert': 'Alert',
-  'tone_digital': 'Digital beep',
-  'tone_triple_beep': 'Triple beep',
-  'tone_siren': 'Siren',
-  'tone_chime': 'Chime',
-  'tone_bell': 'Bell',
-  'tone_ding_dong': 'Ding dong',
-  'tone_marimba': 'Marimba',
-  'tone_melody': 'Melody',
-  'tone_rise': 'Rising',
-  'tone_soft': 'Soft',
-  'tone_bubble': 'Bubble',
-  'tone_pluck': 'Pluck',
-  'default': 'Phone default sound',
+  'snd_aurora': 'Aurora',
+  'snd_glass': 'Glass',
+  'snd_pulse': 'Pulse',
+  'snd_bloom': 'Bloom',
+  'snd_echo': 'Echo',
+  'snd_breeze': 'Breeze',
+  'snd_neon': 'Neon',
+  'snd_ripple': 'Ripple',
+  'snd_halo': 'Halo',
+  'snd_pop': 'Pop',
+  'snd_sparkle': 'Sparkle',
+  'snd_wave': 'Wave',
+  'snd_zen': 'Zen',
+  'snd_rise': 'Rise',
+  'default': 'Phone default',
 };
 
 /// Rebuilds the app when the theme changes.
 final ValueNotifier<int> themeVersion = ValueNotifier<int>(0);
 
+/// Default values for one digital product, so notes fill themselves in.
+class ProductInfo {
+  ProductInfo({
+    required this.name,
+    this.type = 'shared',
+    this.duration = '1 month',
+    this.price = 0,
+    this.profiles = 5,
+    this.perProfile = 2,
+  });
+
+  String name;
+  String type; // shared | personal
+  String duration;
+  double price;
+  int profiles;
+  int perProfile;
+
+  Map<String, Object?> toJson() => {
+        'name': name,
+        'type': type,
+        'duration': duration,
+        'price': price,
+        'profiles': profiles,
+        'perProfile': perProfile,
+      };
+
+  static ProductInfo fromJson(Object? j) {
+    if (j is String) return ProductInfo(name: j);
+    final m = j is Map ? j : const <String, Object?>{};
+    return ProductInfo(
+      name: (m['name'] ?? '').toString(),
+      type: m['type'] == 'personal' ? 'personal' : 'shared',
+      duration: (m['duration'] ?? '1 month').toString(),
+      price: m['price'] is num ? (m['price'] as num).toDouble() : 0,
+      profiles: m['profiles'] is int ? m['profiles'] as int : 5,
+      perProfile: m['perProfile'] is int ? m['perProfile'] as int : 2,
+    );
+  }
+}
+
+List<ProductInfo> _defaultProducts() => [
+      ProductInfo(name: 'Netflix', profiles: 5, perProfile: 2),
+      ProductInfo(name: 'Amazon Prime', profiles: 6, perProfile: 2),
+      ProductInfo(name: 'YouTube Premium', type: 'personal', profiles: 0),
+      ProductInfo(name: 'ChatGPT Plus', profiles: 0, perProfile: 3),
+      ProductInfo(name: 'Claude Pro', type: 'personal', profiles: 0),
+      ProductInfo(name: 'Perplexity Pro', type: 'personal', profiles: 0),
+      ProductInfo(name: 'Gamma Pro', type: 'personal', profiles: 0),
+      ProductInfo(name: 'Canva Pro', type: 'personal', profiles: 0),
+      ProductInfo(name: 'QuillBot', profiles: 0, perProfile: 3),
+      ProductInfo(name: 'Office 365', type: 'personal', profiles: 0),
+    ];
+
 /// All user-customizable settings. Stored as one JSON value in the database.
 class AppSettings {
+  /// Which customers go into the daily reminder: 0 = expires today, 1 = tomorrow...
   List<int> reminderDays = [2, 1, 0];
-  int remindHour = 10;
-  int remindMinute = 0;
-  bool perItemAlerts = true;
 
-  bool summaryOn = true;
-  int summaryHour = 10;
-  int summaryMinute = 0;
+  bool notifOn = true;
+  int notifHour = 10;
+  int notifMinute = 0;
+  String notifSound = 'snd_aurora';
 
-  bool dueAlerts = true;
-  int dueRepeatDays = 2;
+  bool alarmOn = true;
+  int alarmHour = 10;
+  int alarmMinute = 10;
+  String alarmSound = 'snd_rise';
 
   int accountRemindDays = 3;
 
-  bool loudSound = true;
-  bool insistent = false;
-  String sound = 'tone_classic_alarm';
   String themeMode = 'system';
 
-  List<String> products = [
-    'Netflix',
-    'Amazon Prime',
-    'ChatGPT Plus',
-    'Claude Pro',
-    'Perplexity Pro',
-    'Gamma Pro',
-    'Office 365',
-    'QuillBot',
-    'Canva Pro',
-    'YouTube Premium',
-  ];
-  List<String> durations = ['7 days', '1 month', '2 months', '3 months', '6 months', '1 year'];
+  List<ProductInfo> productInfos = _defaultProducts();
+  List<String> durations = ['7 days', '15 days', '1 month', '2 months', '3 months', '6 months', '1 year'];
   List<String> methods = ['bKash', 'Nagad', 'Rocket', 'Cash', 'Bank'];
   List<String> tags = ['Regular', 'VIP', 'New', 'Late payer'];
 
@@ -78,22 +125,30 @@ class AppSettings {
   String currency = '৳';
   bool setupShown = false;
 
+  List<String> get products => productInfos.map((p) => p.name).toList();
+
+  ProductInfo? product(String name) {
+    final n = name.trim().toLowerCase();
+    for (final p in productInfos) {
+      if (p.name.toLowerCase() == n) return p;
+    }
+    return null;
+  }
+
   Map<String, Object?> toJson() => {
+        'v': 3,
         'reminderDays': reminderDays,
-        'remindHour': remindHour,
-        'remindMinute': remindMinute,
-        'perItemAlerts': perItemAlerts,
-        'summaryOn': summaryOn,
-        'summaryHour': summaryHour,
-        'summaryMinute': summaryMinute,
-        'dueAlerts': dueAlerts,
-        'dueRepeatDays': dueRepeatDays,
+        'notifOn': notifOn,
+        'notifHour': notifHour,
+        'notifMinute': notifMinute,
+        'notifSound': notifSound,
+        'alarmOn': alarmOn,
+        'alarmHour': alarmHour,
+        'alarmMinute': alarmMinute,
+        'alarmSound': alarmSound,
         'accountRemindDays': accountRemindDays,
-        'loudSound': loudSound,
-        'insistent': insistent,
-        'sound': sound,
         'themeMode': themeMode,
-        'products': products,
+        'productInfos': productInfos.map((p) => p.toJson()).toList(),
         'durations': durations,
         'methods': methods,
         'tags': tags,
@@ -111,29 +166,49 @@ class AppSettings {
     int intv(String k, int d) => j[k] is int ? j[k] as int : d;
     bool boolv(String k, bool d) => j[k] is bool ? j[k] as bool : d;
     String strv(String k, String d) => j[k] is String ? j[k] as String : d;
+    String snd(String k, String d) {
+      final v = strv(k, d);
+      return soundNames.containsKey(v) ? v : d;
+    }
 
     if (j['reminderDays'] is List) {
       reminderDays = (j['reminderDays'] as List).whereType<int>().toList();
     }
-    remindHour = intv('remindHour', remindHour);
-    remindMinute = intv('remindMinute', remindMinute);
-    perItemAlerts = boolv('perItemAlerts', perItemAlerts);
-    summaryOn = boolv('summaryOn', summaryOn);
-    summaryHour = intv('summaryHour', summaryHour);
-    summaryMinute = intv('summaryMinute', summaryMinute);
-    dueAlerts = boolv('dueAlerts', dueAlerts);
-    dueRepeatDays = intv('dueRepeatDays', dueRepeatDays);
+    // Older versions used summaryOn/summaryHour.
+    notifOn = boolv('notifOn', boolv('summaryOn', notifOn));
+    notifHour = intv('notifHour', intv('summaryHour', notifHour));
+    notifMinute = intv('notifMinute', intv('summaryMinute', notifMinute));
+    notifSound = snd('notifSound', notifSound);
+    alarmOn = boolv('alarmOn', alarmOn);
+    alarmHour = intv('alarmHour', alarmHour);
+    alarmMinute = intv('alarmMinute', alarmMinute);
+    alarmSound = snd('alarmSound', alarmSound);
     accountRemindDays = intv('accountRemindDays', accountRemindDays);
-    loudSound = boolv('loudSound', loudSound);
-    insistent = boolv('insistent', insistent);
-    sound = strv('sound', sound);
-    if (!soundNames.containsKey(sound)) sound = 'tone_classic_alarm';
     themeMode = strv('themeMode', themeMode);
-    products = strs('products', products);
+    if (j['productInfos'] is List) {
+      productInfos = (j['productInfos'] as List)
+          .map(ProductInfo.fromJson)
+          .where((p) => p.name.isNotEmpty)
+          .toList();
+    } else if (j['products'] is List) {
+      // Upgrade from v1.0: keep the user's product names, add defaults.
+      final old = (j['products'] as List).map((e) => e.toString()).toList();
+      final defs = _defaultProducts();
+      productInfos = [
+        for (final n in old)
+          defs.firstWhere((d) => d.name.toLowerCase() == n.toLowerCase(),
+              orElse: () => ProductInfo(name: n)),
+      ];
+    }
     durations = strs('durations', durations);
+    if (!durations.contains('15 days') && j['v'] == null) {
+      durations.insert(durations.isEmpty ? 0 : 1, '15 days');
+    }
     methods = strs('methods', methods);
     tags = strs('tags', tags);
     tplRenew = strv('tplRenew', tplRenew);
+    if (tplRenew == _oldRenewTpl) tplRenew = defaultRenewTpl;
+    if (strv('tplDue', '') == _oldDueTpl) j['tplDue'] = defaultDueTpl;
     tplDue = strv('tplDue', tplDue);
     tplAccount = strv('tplAccount', tplAccount);
     pin = strv('pin', pin);

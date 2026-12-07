@@ -4,6 +4,8 @@ import '../db.dart';
 import '../forms.dart';
 import '../utils.dart';
 import '../widgets.dart';
+import 'quick.dart';
+import 'due_note.dart';
 
 class CustomersTab extends StatefulWidget {
   const CustomersTab({super.key});
@@ -54,7 +56,7 @@ class _CustomersTabState extends State<CustomersTab> {
                 return ListView.builder(
                   padding: const EdgeInsets.only(bottom: 90),
                   itemCount: list.length,
-                  itemBuilder: (_, i) => _CustomerTile(list[i]),
+                  itemBuilder: (_, i) => CustomerTile(list[i]),
                 );
               },
             ),
@@ -65,8 +67,8 @@ class _CustomersTabState extends State<CustomersTab> {
   }
 }
 
-class _CustomerTile extends StatelessWidget {
-  const _CustomerTile(this.c);
+class CustomerTile extends StatelessWidget {
+  const CustomerTile(this.c);
 
   final Customer c;
 
@@ -217,16 +219,16 @@ class CustomerPage extends StatelessWidget {
                   Expanded(
                     child: OutlinedButton.icon(
                       icon: const Icon(Icons.payments_outlined),
-                      label: const Text('New due'),
-                      onPressed: () => push<void>(context, DueForm(customer: c)),
+                      label: const Text('Due note'),
+                      onPressed: () => push<void>(context, DueNotePage(customer: c)),
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: FilledButton.icon(
                       icon: const Icon(Icons.add),
-                      label: const Text('New sale'),
-                      onPressed: () => push<void>(context, SaleForm(customer: c)),
+                      label: const Text('Renewal note'),
+                      onPressed: () => push<void>(context, RenewalNotePage(customer: c)),
                     ),
                   ),
                 ],

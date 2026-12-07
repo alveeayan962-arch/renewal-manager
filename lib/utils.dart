@@ -49,8 +49,8 @@ String numText(double v) {
 double parseNum(String s) => double.tryParse(s.trim()) ?? 0;
 
 String expiryText(int days) {
-  if (days < -1) return 'Expired ${-days} days ago';
-  if (days == -1) return 'Expired yesterday';
+  if (days < -1) return 'Ended · using ${-days} extra days';
+  if (days == -1) return 'Ended · using 1 extra day';
   if (days == 0) return 'Expires today';
   if (days == 1) return 'Expires tomorrow';
   return '$days days left';
@@ -190,4 +190,20 @@ Future<String?> askText(BuildContext context, String title,
     ),
   );
   return r;
+}
+
+
+const MethodChannel _contacts = MethodChannel('renewals/contacts');
+
+/// Opens the phone's contact list. No contacts permission is needed:
+/// Android gives access only to the one contact you pick.
+Future<({String name, String phone})?> pickContact(BuildContext context) async {
+  try {
+    final r = await _contacts.invokeMapMethod<String, Object?>('pick');
+    if (r == null) return null;
+    return (name: (r['name'] ?? '').toString(), phone: (r['phone'] ?? '').toString());
+  } catch (e) {
+    if (context.mounted) toast(context, 'Could not open contacts');
+    return null;
+  }
 }

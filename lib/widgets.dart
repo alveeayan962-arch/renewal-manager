@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'config.dart';
 import 'db.dart';
 import 'forms.dart';
+import 'screens/due_note.dart';
 import 'screens/accounts.dart';
 import 'screens/customers.dart';
 import 'screens/dues.dart';
@@ -111,10 +112,11 @@ StatusChip dueChip(Due d) {
 }
 
 class SectionTitle extends StatelessWidget {
-  const SectionTitle(this.text, {super.key, this.count});
+  const SectionTitle(this.text, {super.key, this.count, this.color});
 
   final String text;
   final int? count;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -123,7 +125,7 @@ class SectionTitle extends StatelessWidget {
       child: Text(
         count == null ? text : '$text ($count)',
         style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              color: Theme.of(context).colorScheme.primary,
+              color: color ?? Theme.of(context).colorScheme.primary,
               fontWeight: FontWeight.bold,
             ),
       ),
@@ -260,59 +262,127 @@ Future<void> showAddMenu(BuildContext context) async {
     context: context,
     useSafeArea: true,
     builder: (c) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SizedBox(height: 8),
-          ListTile(
-            leading: const Icon(Icons.bolt),
-            title: const Text('Quick add'),
-            subtitle: const Text('Fastest way to save a sale'),
-            onTap: () {
-              Navigator.pop(c);
-              push<void>(context, const QuickAddPage());
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.shopping_bag_outlined),
-            title: const Text('New sale'),
-            subtitle: const Text('A customer bought a subscription'),
-            onTap: () {
-              Navigator.pop(c);
-              push<void>(context, const SaleForm());
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.person_add_alt_1_outlined),
-            title: const Text('New customer'),
-            onTap: () {
-              Navigator.pop(c);
-              push<void>(context, const CustomerForm());
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.payments_outlined),
-            title: const Text('New due'),
-            subtitle: const Text('Money a customer will pay later'),
-            onTap: () {
-              Navigator.pop(c);
-              push<void>(context, const DueForm());
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.manage_accounts_outlined),
-            title: const Text('New shared account'),
-            subtitle: const Text('Netflix, ChatGPT, QuillBot...'),
-            onTap: () {
-              Navigator.pop(c);
-              push<void>(context, const AccountForm());
-            },
-          ),
-          const SizedBox(height: 8),
-        ],
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('What do you want to add?', style: Theme.of(c).textTheme.titleMedium),
+            const SizedBox(height: 12),
+            _BigChoice(
+              icon: Icons.autorenew,
+              color: Colors.blue,
+              title: 'Renewal note',
+              subtitle: 'Who bought what, until when',
+              onTap: () {
+                Navigator.pop(c);
+                push<void>(context, const RenewalNotePage());
+              },
+            ),
+            const SizedBox(height: 10),
+            _BigChoice(
+              icon: Icons.payments_outlined,
+              color: Colors.purple,
+              title: 'Due note',
+              subtitle: 'Money a customer will pay later',
+              onTap: () {
+                Navigator.pop(c);
+                push<void>(context, const DueNotePage());
+              },
+            ),
+          ],
+        ),
       ),
     ),
   );
+}
+
+class _BigChoice extends StatelessWidget {
+  const _BigChoice(
+      {required this.icon, required this.color, required this.title, required this.subtitle, required this.onTap});
+
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        leading: CircleAvatar(
+          backgroundColor: color.withValues(alpha: 0.15),
+          child: Icon(icon, color: color),
+        ),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+        subtitle: Text(subtitle),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: onTap,
+      ),
+    );
+  }
+}
+
+/// Renews with the product's usual length, starting from the old end date.
+Future<void> quickRenew(BuildContext context, Sub s) async {
+  final oldExpiry = s.expiry;
+  final wasActive = s.active;
+  final base = s.active ? s.expiry : (s.expiry.isAfter(today()) ? s.expiry : today());
+  final label = defaultDurationFor(s);
+  final newExpiry = applyDuration(base, label) ?? DateTime(base.year, base.month + 1, base.day);
+  await DB.renewSub(s, newExpiry, s.price);
+  dataChanged();
+  if (!context.mounted) return;
+  final messenger = ScaffoldMessenger.of(context);
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      content: Text('${s.customerName}: renewed until ${fmtDate(newExpiry)} ($label)'),
+      duration: const Duration(seconds: 6),
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () async {
+          s.expiry = oldExpiry;
+          s.active = wasActive;
+          await DB.saveSub(s);
+          dataChanged();
+        },
+      ),
+    ));
+}
+
+/// Moves a customer to "Old customers" (not renewing).
+Future<void> notRenewing(BuildContext context, Sub s) async {
+  await DB.setSubActive(s.id!, false);
+  dataChanged();
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      content: Text('${s.customerName} moved to Old customers'),
+      duration: const Duration(seconds: 6),
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () async {
+          await DB.setSubActive(s.id!, true);
+          dataChanged();
+        },
+      ),
+    ));
+}
+
+/// The usual length for this subscription (product default, or the last period).
+String defaultDurationFor(Sub s) {
+  for (final d in cfg.durations) {
+    if (applyDuration(s.start, d) == s.expiry) return d;
+  }
+  final p = cfg.product(s.product);
+  if (p != null && isValidDuration(p.duration)) return p.duration;
+  return '1 month';
 }
 
 // ---------- Messages ----------
@@ -352,43 +422,84 @@ class SubTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final line2 = <String>[if (showCustomer) s.product, if (s.place.isNotEmpty) s.place].join(' · ');
-    return ListTile(
-      isThreeLine: true,
-      contentPadding: const EdgeInsets.only(left: 16, right: 4),
-      title: Text(showCustomer ? s.customerName : s.product,
-          maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (line2.isNotEmpty) Text(line2, maxLines: 1, overflow: TextOverflow.ellipsis),
-          const SizedBox(height: 4),
-          s.active
-              ? expiryChip(s.expiry)
-              : StatusChip('Stopped · ended ${fmtDate(s.expiry)}', Colors.grey),
-        ],
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            tooltip: 'Send renew message',
-            icon: const Icon(Icons.chat, color: whatsappGreen),
-            onPressed: () => sendRenewMessage(context, s),
-          ),
-          PopupMenuButton<String>(
-            onSelected: (v) => _action(context, v),
-            itemBuilder: (_) => [
-              const PopupMenuItem(value: 'details', child: Text('Details')),
-              PopupMenuItem(value: 'renew', child: Text(s.active ? 'Renewed' : 'Renew again')),
-              const PopupMenuItem(value: 'edit', child: Text('Edit')),
-              if (s.active) const PopupMenuItem(value: 'stop', child: Text('Stop (not renewing)')),
-              if (showCustomer) const PopupMenuItem(value: 'customer', child: Text('Open customer')),
-              const PopupMenuItem(value: 'delete', child: Text('Delete')),
-            ],
-          ),
-        ],
-      ),
+    final n = daysLeft(s.expiry);
+    final needsAction = s.active && n <= 0;
+    return InkWell(
       onTap: () => showSubDetails(context, s),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(showCustomer ? s.customerName : s.product,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium),
+                      if (line2.isNotEmpty)
+                        Text(line2,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodyMedium),
+                      const SizedBox(height: 4),
+                      s.active
+                          ? expiryChip(s.expiry)
+                          : StatusChip('Old · ended ${fmtDate(s.expiry)}', Colors.grey),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Send renew message',
+                  icon: const Icon(Icons.chat, color: whatsappGreen),
+                  onPressed: () => sendRenewMessage(context, s),
+                ),
+                PopupMenuButton<String>(
+                  onSelected: (v) => _action(context, v),
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(value: 'details', child: Text('Details')),
+                    if (s.active) const PopupMenuItem(value: 'renew', child: Text('Renewed')),
+                    PopupMenuItem(value: 'renew_custom', child: Text(s.active ? 'Renew (choose length)' : 'Renew again')),
+                    const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                    if (s.active) const PopupMenuItem(value: 'stop', child: Text('Not renewing')),
+                    if (showCustomer) const PopupMenuItem(value: 'customer', child: Text('Open customer')),
+                    const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                  ],
+                ),
+              ],
+            ),
+            if (needsAction)
+              Padding(
+                padding: const EdgeInsets.only(top: 8, right: 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(backgroundColor: Colors.green),
+                        icon: const Icon(Icons.check, size: 18),
+                        label: const Text('Renewed'),
+                        onPressed: () => quickRenew(context, s),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+                        icon: const Icon(Icons.close, size: 18),
+                        label: const Text('Not renewing'),
+                        onPressed: () => notRenewing(context, s),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -398,24 +509,22 @@ class SubTile extends StatelessWidget {
         await showSubDetails(context, s);
         break;
       case 'renew':
+        await quickRenew(context, s);
+        break;
+      case 'renew_custom':
         await showRenewSheet(context, s);
         break;
       case 'edit':
-        await push<void>(context, SaleForm(sub: s));
+        await push<void>(context, RenewalNotePage(sub: s));
         break;
       case 'stop':
-        if (await confirm(context, 'Stop this subscription?',
-            '${s.customerName} – ${s.product} will be removed from reminders. You can renew it again later.',
-            yes: 'Stop')) {
-          await DB.setSubActive(s.id!, false);
-          dataChanged();
-        }
+        await notRenewing(context, s);
         break;
       case 'customer':
         openCustomer(context, s.customerId);
         break;
       case 'delete':
-        if (await confirm(context, 'Delete subscription?',
+        if (await confirm(context, 'Delete note?',
             'Delete ${s.product} of ${s.customerName}? This cannot be undone.')) {
           await DB.deleteSub(s.id!);
           dataChanged();
@@ -483,7 +592,7 @@ class DueTile extends StatelessWidget {
         await push<void>(context, DuePage(id: d.id!));
         break;
       case 'edit':
-        await push<void>(context, DueForm(due: d));
+        await push<void>(context, DueNotePage(due: d));
         break;
       case 'customer':
         openCustomer(context, d.customerId);
@@ -550,8 +659,8 @@ class _RenewSheetState extends State<RenewSheet> {
   late bool fromToday;
   String? duration;
   late DateTime newExpiry;
-  final price = TextEditingController();
-  bool paid = true;
+  final amount = TextEditingController();
+  bool payLater = false;
   DateTime? promised;
   bool saving = false;
 
@@ -560,41 +669,35 @@ class _RenewSheetState extends State<RenewSheet> {
   @override
   void initState() {
     super.initState();
-    fromToday = daysLeft(s.expiry) < -3;
-    for (final d in cfg.durations) {
-      if (applyDuration(s.start, d) == s.expiry) {
-        duration = d;
-        break;
-      }
-    }
-    duration ??= cfg.durations.contains('1 month')
-        ? '1 month'
-        : (cfg.durations.isNotEmpty ? cfg.durations.first : null);
-    price.text = numText(s.price);
+    fromToday = !s.active || daysLeft(s.expiry) < -3;
+    duration = defaultDurationFor(s);
+    if (!cfg.durations.contains(duration)) duration = null;
+    final p = cfg.product(s.product);
+    amount.text = numText(p != null && p.price > 0 ? p.price : s.price);
     _recalc();
   }
 
   @override
   void dispose() {
-    price.dispose();
+    amount.dispose();
     super.dispose();
   }
 
   void _recalc() {
     final base = fromToday ? today() : s.expiry;
-    final d = duration;
-    newExpiry = (d == null ? null : applyDuration(base, d)) ?? DateTime(base.year, base.month + 1, base.day);
+    final d = duration ?? defaultDurationFor(s);
+    newExpiry = applyDuration(base, d) ?? DateTime(base.year, base.month + 1, base.day);
   }
 
   Future<void> _save() async {
     setState(() => saving = true);
-    final p = parseNum(price.text);
-    await DB.renewSub(s, newExpiry, p);
-    if (!paid && p > 0) {
+    await DB.renewSub(s, newExpiry, s.price);
+    final a = parseNum(amount.text);
+    if (payLater && a > 0) {
       await DB.saveDue(Due(
         customerId: s.customerId,
         title: '${s.product} renewal',
-        total: p,
+        total: a,
         promised: promised,
         created: today(),
       ));
@@ -614,11 +717,11 @@ class _RenewSheetState extends State<RenewSheet> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text('Renew ${s.customerName}', style: Theme.of(context).textTheme.titleLarge),
-            Text('${s.product} · now ends ${fmtDate(s.expiry)}'),
+            Text('${s.product} · ended/ends ${fmtDate(s.expiry)}'),
             const FieldLabel('Start the new period from'),
             ChoiceWrap(
-              options: const ['Old expiry date', 'Today'],
-              selected: fromToday ? 'Today' : 'Old expiry date',
+              options: const ['Old end date', 'Today'],
+              selected: fromToday ? 'Today' : 'Old end date',
               onSelected: (v) => setState(() {
                 fromToday = v == 'Today';
                 _recalc();
@@ -635,7 +738,7 @@ class _RenewSheetState extends State<RenewSheet> {
             ),
             const SizedBox(height: 14),
             DateField(
-              label: 'New expiry date',
+              label: 'New end date',
               value: newExpiry,
               onChanged: (d) {
                 if (d != null) {
@@ -646,26 +749,22 @@ class _RenewSheetState extends State<RenewSheet> {
                 }
               },
             ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: price,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(labelText: 'Price', border: OutlineInputBorder()),
+            const SizedBox(height: 8),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: payLater,
+              onChanged: (v) => setState(() => payLater = v ?? false),
+              title: const Text('Will pay later (add a Due note)'),
             ),
-            const FieldLabel('Payment'),
-            ChoiceWrap(
-              options: const ['Paid', 'Not paid yet'],
-              selected: paid ? 'Paid' : 'Not paid yet',
-              onSelected: (v) => setState(() => paid = v == 'Paid'),
-            ),
-            if (!paid) ...[
-              const SizedBox(height: 12),
-              DateField(
-                label: 'Will pay on',
-                value: promised,
-                allowClear: true,
-                onChanged: (d) => setState(() => promised = d),
+            if (payLater) ...[
+              TextField(
+                controller: amount,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                    labelText: 'Amount', prefixText: '${cfg.currency} ', border: const OutlineInputBorder()),
               ),
+              const SizedBox(height: 8),
+              PromiseChips(value: promised, onChanged: (d) => setState(() => promised = d)),
             ],
             const SizedBox(height: 20),
             SizedBox(
@@ -679,6 +778,41 @@ class _RenewSheetState extends State<RenewSheet> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Quick date chips for "will pay on".
+class PromiseChips extends StatelessWidget {
+  const PromiseChips({super.key, required this.value, required this.onChanged});
+
+  final DateTime? value;
+  final ValueChanged<DateTime?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = today();
+    final presets = <String, int>{'Today': 0, 'Tomorrow': 1, 'In 3 days': 3, 'In 7 days': 7};
+    final isPreset = value != null && presets.values.contains(daysBetween(t, value!));
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      children: [
+        for (final e in presets.entries)
+          ChoiceChip(
+            label: Text(e.key),
+            selected: value != null && daysBetween(t, value!) == e.value,
+            onSelected: (_) => onChanged(DateTime(t.year, t.month, t.day + e.value)),
+          ),
+        ActionChip(
+          avatar: const Icon(Icons.calendar_today_outlined, size: 18),
+          label: Text(value != null && !isPreset ? fmtDate(value) : 'Pick date'),
+          onPressed: () async {
+            final d = await pickDate(context, value);
+            if (d != null) onChanged(d);
+          },
+        ),
+      ],
     );
   }
 }
@@ -818,8 +952,19 @@ class _CustomerPickerState extends State<_CustomerPicker> {
             ),
           ),
           ListTile(
+            leading: const Icon(Icons.contacts_outlined),
+            title: const Text('Pick from phone contacts'),
+            onTap: () async {
+              final ct = await pickContact(context);
+              if (ct == null || !mounted) return;
+              final c = await findOrCreateCustomer(ct.name, ct.phone);
+              if (!mounted) return;
+              Navigator.pop(context, c);
+            },
+          ),
+          ListTile(
             leading: const Icon(Icons.person_add_alt_1),
-            title: const Text('New customer'),
+            title: const Text('New customer (type)'),
             onTap: () async {
               final id = await push<int>(context, CustomerForm(initialName: q));
               if (id == null) return;
@@ -878,4 +1023,27 @@ Future<int?> pickAccountId(BuildContext context) async {
       ),
     ),
   );
+}
+
+
+/// Finds a customer by phone number (or exact name), or creates a new one.
+Future<Customer?> findOrCreateCustomer(String name, String phone) async {
+  final all = await DB.customers();
+  final p = normalizePhone(phone);
+  for (final c in all) {
+    if (p.isNotEmpty && normalizePhone(c.phone) == p) return c;
+  }
+  final n = name.trim();
+  for (final c in all) {
+    if (n.isNotEmpty && c.name.toLowerCase() == n.toLowerCase()) {
+      if (c.phone.isEmpty && phone.isNotEmpty) {
+        c.phone = phone.trim();
+        await DB.saveCustomer(c);
+      }
+      return c;
+    }
+  }
+  final id = await DB.saveCustomer(Customer(name: n.isEmpty ? phone : n, phone: phone.trim()));
+  dataChanged();
+  return DB.customer(id);
 }
