@@ -20,7 +20,7 @@ class _CustomersTabState extends State<CustomersTab> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Customers'), actions: [settingsButton(context)]),
+      appBar: AppBar(title: const Text('Customers')),
       floatingActionButton: FloatingActionButton(
         tooltip: 'New customer',
         onPressed: () => push<void>(context, const CustomerForm()),

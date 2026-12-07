@@ -11,7 +11,8 @@ class _Step {
 
 const List<_Step> _steps = [
   _Step(Icons.today_outlined, 'Today tab – what to do now', [
-    'Shows who ends today, tomorrow and in 7 days, and who is using extra days.',
+    'Shows only today: who ends today, who is using extra days, and money to collect today.',
+    'Upcoming renewals are in the Renewals tab (soonest first).',
     'Green chat button = WhatsApp opens with the message ready. You only press Send.',
     'Customer paid again? Tap ✅ Renewed. The new end date is set for you (Undo is shown).',
     'Customer will not continue? Tap ❌ Not renewing. They move to Old customers.',
@@ -22,7 +23,7 @@ const List<_Step> _steps = [
     'Due note: who, how much, for what, and when they will pay.',
   ]),
   _Step(Icons.autorenew, 'Renewals tab', [
-    'All renewal notes. Search by name, number or product.',
+    'All renewal notes, soonest end date first. Search by name, number or product.',
     'Old customers: people who did not renew. Tap ⋮ → Renew again any time.',
     'Tap any note to see all details and copy login/password.',
   ]),

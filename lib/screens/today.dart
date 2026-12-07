@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../config.dart';
 import '../db.dart';
 import '../forms.dart';
 import '../utils.dart';
@@ -47,17 +46,11 @@ class TodayTab extends StatelessWidget {
     List<Sub> where(bool Function(int days) test) => d.subs.where((s) => test(daysLeft(s.expiry))).toList();
     final extra = where((n) => n < 0);
     final todayList = where((n) => n == 0);
-    final tomorrow = where((n) => n == 1);
-    final soon = where((n) => n >= 2 && n <= 7);
     final duesNow = d.dues.where((x) => x.isOpen && x.promised != null && daysLeft(x.promised!) <= 0).toList();
     final toCollect = d.dues.fold<double>(0, (a, x) => a + (x.isOpen ? x.remaining : 0));
-    final accSoon = d.accounts
-        .where((a) => a.expiry != null && daysLeft(a.expiry!) <= cfg.accountRemindDays)
-        .toList();
+    final accSoon = d.accounts.where((a) => a.expiry != null && daysLeft(a.expiry!) <= 0).toList();
     final nothing = extra.isEmpty &&
         todayList.isEmpty &&
-        tomorrow.isEmpty &&
-        soon.isEmpty &&
         duesNow.isEmpty &&
         accSoon.isEmpty;
 
@@ -83,7 +76,7 @@ class TodayTab extends StatelessWidget {
         if (d.subs.isEmpty && d.accounts.isEmpty)
           const _GettingStarted()
         else if (nothing)
-          const EmptyView('All clear! Nothing to do in the next 7 days.\nTap Add to save a new note.',
+          const EmptyView('Nothing to do today. 🎉\nUpcoming renewals are in the Renewals tab.',
               icon: Icons.check_circle_outline),
         ...section('Using extra days – renew or remove', extra, color: Colors.red),
         ...section('Ends today', todayList, color: Colors.orange),
@@ -91,10 +84,8 @@ class TodayTab extends StatelessWidget {
           SectionTitle('Collect money today', count: duesNow.length, color: Colors.purple),
           for (final x in duesNow) DueTile(x),
         ],
-        ...section('Ends tomorrow', tomorrow),
-        ...section('Next 7 days', soon),
         if (accSoon.isNotEmpty) ...[
-          SectionTitle('My accounts ending soon', count: accSoon.length),
+          SectionTitle('My accounts ending today', count: accSoon.length),
           for (final a in accSoon) AccountTile(a),
         ],
       ],

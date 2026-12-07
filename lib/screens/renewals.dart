@@ -30,7 +30,7 @@ class _RenewalsTabState extends State<RenewalsTab> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Renewals'), actions: [settingsButton(context)]),
+      appBar: AppBar(title: const Text('Renewals')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => push<void>(context, const RenewalNotePage()),
         icon: const Icon(Icons.add),

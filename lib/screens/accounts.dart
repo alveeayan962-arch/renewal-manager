@@ -13,21 +13,16 @@ class AccountsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Shared accounts'), actions: [settingsButton(context)]),
-      floatingActionButton: FloatingActionButton(
-        tooltip: 'New shared account',
+      appBar: AppBar(title: const Text('Shared accounts')),
+      floatingActionButton: FloatingActionButton.extended(
         onPressed: () => push<void>(context, const AccountForm()),
-        child: const Icon(Icons.add),
+        icon: const Icon(Icons.add),
+        label: const Text('Add account'),
       ),
       body: DataView<List<Account>>(
         load: DB.accounts,
         builder: (context, list) {
-          if (list.isEmpty) {
-            return const EmptyView(
-              'No shared accounts yet.\nAdd your Netflix, ChatGPT, QuillBot... accounts here.',
-              icon: Icons.manage_accounts_outlined,
-            );
-          }
+          if (list.isEmpty) return const _AccountsIntro();
           return ListView.builder(
             padding: const EdgeInsets.only(bottom: 90),
             itemCount: list.length,
@@ -402,6 +397,48 @@ class _BroadcastPageState extends State<BroadcastPage> {
             ),
         ],
       ),
+    );
+  }
+}
+
+
+class _AccountsIntro extends StatelessWidget {
+  const _AccountsIntro();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget line(IconData i, String t) => Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(i, size: 22, color: Theme.of(context).colorScheme.primary),
+              const SizedBox(width: 12),
+              Expanded(child: Text(t, style: Theme.of(context).textTheme.bodyLarge)),
+            ],
+          ),
+        );
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 100),
+      children: [
+        Text('What is this?', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 12),
+        line(Icons.manage_accounts_outlined,
+            'A shared account is one Netflix, Prime, ChatGPT... account that you sell to many customers.'),
+        line(Icons.key_outlined, 'Save its email, password and the date YOUR account ends.'),
+        line(Icons.people_outline, 'See every profile and who is in it, with each customer\'s end date.'),
+        line(Icons.notifications_active_outlined, 'You get reminded before your account ends.'),
+        line(Icons.person_off_outlined, 'Personal subscriptions don\'t need this page.'),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 52,
+          child: FilledButton.icon(
+            icon: const Icon(Icons.add),
+            label: const Text('Add my first shared account'),
+            onPressed: () => push<void>(context, const AccountForm()),
+          ),
+        ),
+      ],
     );
   }
 }

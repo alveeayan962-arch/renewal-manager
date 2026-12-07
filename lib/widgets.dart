@@ -337,10 +337,7 @@ Future<void> quickRenew(BuildContext context, Sub s) async {
   await DB.renewSub(s, newExpiry, s.price);
   dataChanged();
   if (!context.mounted) return;
-  final messenger = ScaffoldMessenger.of(context);
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(
+  showUndoSnack(context, SnackBar(
       content: Text('${s.customerName}: renewed until ${fmtDate(newExpiry)} ($label)'),
       duration: const Duration(seconds: 6),
       action: SnackBarAction(
@@ -360,9 +357,7 @@ Future<void> notRenewing(BuildContext context, Sub s) async {
   await DB.setSubActive(s.id!, false);
   dataChanged();
   if (!context.mounted) return;
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(
+  showUndoSnack(context, SnackBar(
       content: Text('${s.customerName} moved to Old customers'),
       duration: const Duration(seconds: 6),
       action: SnackBarAction(
@@ -1046,4 +1041,17 @@ Future<Customer?> findOrCreateCustomer(String name, String phone) async {
   final id = await DB.saveCustomer(Customer(name: n.isEmpty ? phone : n, phone: phone.trim()));
   dataChanged();
   return DB.customer(id);
+}
+
+
+/// Shows a snackbar with an Undo button that always closes after 5 seconds.
+void showUndoSnack(BuildContext context, SnackBar bar) {
+  final m = ScaffoldMessenger.of(context);
+  m.hideCurrentSnackBar();
+  final ctrl = m.showSnackBar(bar);
+  Future<void>.delayed(const Duration(seconds: 5), () {
+    try {
+      ctrl.close();
+    } catch (_) {}
+  });
 }

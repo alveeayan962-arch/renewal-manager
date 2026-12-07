@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../db.dart';
-import '../forms.dart';
 import '../utils.dart';
 import '../widgets.dart';
 import 'due_note.dart';
@@ -19,7 +18,7 @@ class _DuesTabState extends State<DuesTab> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Due'), actions: [settingsButton(context)]),
+      appBar: AppBar(title: const Text('Due')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => push<void>(context, const DueNotePage()),
         icon: const Icon(Icons.add),

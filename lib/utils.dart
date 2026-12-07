@@ -111,9 +111,14 @@ String fillTemplate(String template, Map<String, String> values) {
 }
 
 void toast(BuildContext context, String msg) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(msg)));
+  final m = ScaffoldMessenger.of(context);
+  m.hideCurrentSnackBar();
+  final ctrl = m.showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 3)));
+  Future<void>.delayed(const Duration(seconds: 3), () {
+    try {
+      ctrl.close();
+    } catch (_) {}
+  });
 }
 
 Future<void> copyText(BuildContext context, String text, String what) async {
