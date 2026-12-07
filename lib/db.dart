@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import 'cloud.dart';
 import 'notify.dart';
 import 'utils.dart';
 
@@ -19,6 +20,7 @@ void dataChanged() {
   _rescheduleTimer = Timer(const Duration(seconds: 2), () {
     Notifier.rescheduleAll();
   });
+  Cloud.scheduleBackup();
 }
 
 double _d(Object? v) => v is num ? v.toDouble() : 0;

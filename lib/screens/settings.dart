@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../cloud.dart';
 import '../config.dart';
 import '../db.dart';
 import '../notify.dart';
@@ -55,6 +56,8 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: const Text('Simple step-by-step guide'),
             onTap: () => push<void>(context, const HelpPage()),
           ),
+          const SectionTitle('Google backup'),
+          const GoogleBackupCard(),
           const SectionTitle('Look'),
           ListTile(
             leading: const Icon(Icons.dark_mode_outlined),
@@ -222,16 +225,11 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: const Text('Paste backup text. This replaces all current data.'),
             onTap: _restore,
           ),
-          const ListTile(
-            leading: Icon(Icons.cloud_outlined),
-            title: Text('Automatic Google backup'),
-            subtitle: Text('Coming in the next update.'),
-          ),
           const SectionTitle('About'),
           const ListTile(
             leading: Icon(Icons.info_outline),
             title: Text('Renewal Manager'),
-            subtitle: Text('Your data stays on this phone.'),
+            subtitle: Text('Data is on this phone, plus an encrypted backup in your own Google Firebase when signed in.'),
           ),
         ],
       ),
@@ -900,6 +898,144 @@ class _ProductEditPageState extends State<ProductEditPage> {
           ),
         ],
       ),
+    );
+  }
+}
+
+
+/// Google sign-in and automatic backup, like Google Keep.
+class GoogleBackupCard extends StatefulWidget {
+  const GoogleBackupCard({super.key});
+
+  @override
+  State<GoogleBackupCard> createState() => _GoogleBackupCardState();
+}
+
+class _GoogleBackupCardState extends State<GoogleBackupCard> {
+  bool working = false;
+
+  Future<void> _signIn() async {
+    setState(() => working = true);
+    final err = await Cloud.signIn();
+    if (!mounted) return;
+    if (err != null) {
+      setState(() => working = false);
+      toast(context, err);
+      return;
+    }
+    // New phone with an empty app + backup in the cloud → offer restore.
+    final cloudTime = await Cloud.cloudBackupTime();
+    final local = await DB.customers();
+    if (!mounted) return;
+    if (cloudTime != null && local.isEmpty) {
+      final ok = await confirm(context, 'Restore your backup?',
+          'A backup from ${fmtDate(cloudTime)} was found for this Google account. Restore it to this phone?',
+          yes: 'Restore');
+      if (ok) await _restoreNow(ask: false);
+    } else if (cloudTime != null) {
+      final restore = await confirm(context, 'Backup found',
+          'This Google account already has a backup from ${fmtDate(cloudTime)}.\n\n'
+              'Restore it (replace this phone\'s data), or keep this phone\'s data and back it up?',
+          yes: 'Restore backup');
+      if (restore) {
+        await _restoreNow(ask: false);
+      } else {
+        await Cloud.backupNow();
+      }
+    } else {
+      await Cloud.backupNow();
+    }
+    if (mounted) setState(() => working = false);
+  }
+
+  Future<void> _restoreNow({bool ask = true}) async {
+    if (ask &&
+        !await confirm(context, 'Restore from Google?',
+            'All data on this phone will be replaced by your Google backup.',
+            yes: 'Restore')) {
+      return;
+    }
+    setState(() => working = true);
+    final err = await Cloud.restore();
+    if (err == null) {
+      await cfg.load();
+      themeVersion.value++;
+      dataChanged();
+    }
+    if (!mounted) return;
+    setState(() => working = false);
+    toast(context, err ?? 'Backup restored');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: Cloud.status,
+      builder: (context, _, __) {
+        final user = Cloud.user;
+        if (user == null) {
+          return ListTile(
+            leading: const Icon(Icons.cloud_outlined),
+            title: const Text('Sign in with Google'),
+            subtitle: Text(Cloud.ready
+                ? 'Automatic, encrypted backup – like Google Keep. Sign in on a new phone to get everything back.'
+                : (Cloud.lastError ?? 'Google backup is not available')),
+            trailing: working ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)) : null,
+            onTap: working || !Cloud.ready ? null : _signIn,
+          );
+        }
+        final last = Cloud.lastBackup;
+        return Column(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.cloud_done_outlined, color: Colors.green),
+              title: Text('Backed up to ${user.email ?? 'Google'}'),
+              subtitle: Text(Cloud.busy || working
+                  ? 'Working…'
+                  : Cloud.lastError ??
+                      (last == null
+                          ? 'Every change is backed up automatically.'
+                          : 'Last backup: ${fmtDate(last)} ${fmtTime(last.hour, last.minute)}')),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.backup_outlined),
+                    label: const Text('Back up now'),
+                    onPressed: working || Cloud.busy
+                        ? null
+                        : () async {
+                            final err = await Cloud.backupNow();
+                            if (context.mounted) toast(context, err ?? 'Backed up');
+                          },
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.restore),
+                    label: const Text('Restore'),
+                    onPressed: working ? null : () => _restoreNow(),
+                  ),
+                  TextButton(
+                    onPressed: working
+                        ? null
+                        : () async {
+                            if (await confirm(context, 'Sign out?',
+                                'Automatic backup stops. Your data stays on this phone and in your backup.',
+                                yes: 'Sign out')) {
+                              await Cloud.signOut();
+                            }
+                          },
+                    child: const Text('Sign out'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

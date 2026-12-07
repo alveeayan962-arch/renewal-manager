@@ -27,6 +27,7 @@ if kts.exists():
     )
     s = s.replace("    buildTypes {", signing, 1)
     s = s.replace('signingConfigs.getByName("debug")', 'signingConfigs.getByName("fixed")')
+    s = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = maxOf(24, flutter.minSdkVersion)', s)
     s += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
 elif groovy.exists():
     f, s = groovy, groovy.read_text()
@@ -44,6 +45,7 @@ elif groovy.exists():
     )
     s = s.replace("    buildTypes {", signing, 1)
     s = s.replace("signingConfig signingConfigs.debug", "signingConfig signingConfigs.fixed")
+    s = re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion Math.max(24, flutter.minSdkVersion)', s)
     s += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
 else:
     sys.exit("No app build.gradle found")

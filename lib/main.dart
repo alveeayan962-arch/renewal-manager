@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'cloud.dart';
 import 'config.dart';
 import 'notify.dart';
 import 'screens/accounts.dart';
@@ -14,6 +15,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await cfg.load();
   await Notifier.init();
+  await Cloud.init();
   runApp(const RenewalApp());
   // Stop a ringing alarm and plan the next 30 days.
   Notifier.onAppOpened();
