@@ -7,29 +7,131 @@ import '../utils.dart';
 import '../widgets.dart';
 import 'quick.dart';
 
-class AccountsTab extends StatelessWidget {
+class _TabData {
+  _TabData(this.accounts, this.personal);
+  final List<Account> accounts;
+  final List<Sub> personal;
+}
+
+/// Accounts: shared accounts (with profiles) and personal subscriptions.
+class AccountsTab extends StatefulWidget {
   const AccountsTab({super.key});
+
+  @override
+  State<AccountsTab> createState() => _AccountsTabState();
+}
+
+class _AccountsTabState extends State<AccountsTab> {
+  bool personal = false;
+
+  Future<_TabData> _load() async {
+    final subs = await DB.subs(active: true);
+    return _TabData(await DB.accounts(), subs.where((s) => s.isPersonal).toList());
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Shared accounts')),
+      appBar: AppBar(title: const Text('Accounts')),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => push<void>(context, const AccountForm()),
+        onPressed: () => personal
+            ? push<void>(context, const RenewalNotePage(personal: true))
+            : push<void>(context, const AccountForm()),
         icon: const Icon(Icons.add),
-        label: const Text('Add account'),
+        label: Text(personal ? 'Add personal' : 'Add shared account'),
       ),
-      body: DataView<List<Account>>(
-        load: DB.accounts,
-        builder: (context, list) {
-          if (list.isEmpty) return const _AccountsIntro();
-          return ListView.builder(
-            padding: const EdgeInsets.only(bottom: 90),
-            itemCount: list.length,
-            itemBuilder: (_, i) => AccountTile(list[i]),
-          );
-        },
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: false, icon: Icon(Icons.groups_outlined), label: Text('Shared')),
+                  ButtonSegment(value: true, icon: Icon(Icons.person_outline), label: Text('Personal')),
+                ],
+                selected: {personal},
+                onSelectionChanged: (v) => setState(() => personal = v.first),
+              ),
+            ),
+          ),
+          Expanded(
+            child: DataView<_TabData>(
+              load: _load,
+              builder: (context, d) => personal ? _personalList(context, d.personal) : _sharedList(d.accounts),
+            ),
+          ),
+        ],
       ),
+    );
+  }
+
+  Widget _sharedList(List<Account> list) {
+    if (list.isEmpty) return const _AccountsIntro();
+    return ListView.builder(
+      padding: const EdgeInsets.only(bottom: 90),
+      itemCount: list.length,
+      itemBuilder: (_, i) => AccountTile(list[i]),
+    );
+  }
+
+  Widget _personalList(BuildContext context, List<Sub> list) {
+    if (list.isEmpty) return const _PersonalIntro();
+    // Group by product, soonest end date first inside each group.
+    final groups = <String, List<Sub>>{};
+    for (final s in list) {
+      groups.putIfAbsent(s.product, () => []).add(s);
+    }
+    final names = groups.keys.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 90),
+      children: [
+        for (final n in names) ...[
+          SectionTitle(n, count: groups[n]!.length),
+          for (final s in groups[n]!) SubTile(s),
+        ],
+      ],
+    );
+  }
+}
+
+Widget _introLine(BuildContext context, IconData i, String t) => Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(i, size: 22, color: Theme.of(context).colorScheme.primary),
+          const SizedBox(width: 12),
+          Expanded(child: Text(t, style: Theme.of(context).textTheme.bodyLarge)),
+        ],
+      ),
+    );
+
+class _PersonalIntro extends StatelessWidget {
+  const _PersonalIntro();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 100),
+      children: [
+        Text('Personal subscriptions', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 12),
+        _introLine(context, Icons.person_outline,
+            'A personal subscription is made on the customer\'s own email (YouTube Premium, Canva, Claude...).'),
+        _introLine(context, Icons.alternate_email, 'Save their email, the product and the end date.'),
+        _introLine(context, Icons.notifications_active_outlined, 'You get reminded when it ends, like any renewal.'),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 52,
+          child: FilledButton.icon(
+            icon: const Icon(Icons.add),
+            label: const Text('Add a personal subscription'),
+            onPressed: () => push<void>(context, const RenewalNotePage(personal: true)),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -407,28 +509,17 @@ class _AccountsIntro extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget line(IconData i, String t) => Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(i, size: 22, color: Theme.of(context).colorScheme.primary),
-              const SizedBox(width: 12),
-              Expanded(child: Text(t, style: Theme.of(context).textTheme.bodyLarge)),
-            ],
-          ),
-        );
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 100),
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 100),
       children: [
-        Text('What is this?', style: Theme.of(context).textTheme.titleLarge),
+        Text('Shared accounts', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 12),
-        line(Icons.manage_accounts_outlined,
+        _introLine(context, Icons.groups_outlined,
             'A shared account is one Netflix, Prime, ChatGPT... account that you sell to many customers.'),
-        line(Icons.key_outlined, 'Save its email, password and the date YOUR account ends.'),
-        line(Icons.people_outline, 'See every profile and who is in it, with each customer\'s end date.'),
-        line(Icons.notifications_active_outlined, 'You get reminded before your account ends.'),
-        line(Icons.person_off_outlined, 'Personal subscriptions don\'t need this page.'),
+        _introLine(context, Icons.key_outlined, 'Save its email, password and the date YOUR account ends.'),
+        _introLine(context, Icons.people_outline, 'See every profile and who is in it, with each customer\'s end date.'),
+        _introLine(context, Icons.notifications_active_outlined, 'You get reminded before your account ends.'),
+        _introLine(context, Icons.person_outline, 'Sold on the customer\'s own email? Use the Personal tab above.'),
         const SizedBox(height: 12),
         SizedBox(
           height: 52,

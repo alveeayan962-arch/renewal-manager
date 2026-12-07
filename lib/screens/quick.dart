@@ -8,9 +8,10 @@ import '../widgets.dart';
 /// Renewal note: who bought what, until when. No price.
 /// Used for new notes and for editing.
 class RenewalNotePage extends StatefulWidget {
-  const RenewalNotePage({super.key, this.sub, this.customer, this.accountId, this.profileId});
+  const RenewalNotePage({super.key, this.sub, this.customer, this.accountId, this.profileId, this.personal = false});
 
   final Sub? sub;
+  final bool personal;
   final Customer? customer;
   final int? accountId;
   final int? profileId;
@@ -75,6 +76,7 @@ class _RenewalNotePageState extends State<RenewalNotePage> {
         phone.text = c.phone;
       }
       accountId = widget.accountId;
+      if (widget.personal) type = 'personal';
       profileId = widget.profileId;
       duration = cfg.durations.contains('1 month')
           ? '1 month'
@@ -127,7 +129,7 @@ class _RenewalNotePageState extends State<RenewalNotePage> {
     setState(() {
       product.text = v;
       if (info != null) {
-        type = info.type;
+        if (!widget.personal) type = info.type;
         if (cfg.durations.contains(info.duration)) {
           duration = info.duration;
           _recalc();

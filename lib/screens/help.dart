@@ -32,7 +32,9 @@ const List<_Step> _steps = [
     'Green chat button sends a payment message. When they pay: ⋮ → Add payment.',
   ]),
   _Step(Icons.manage_accounts_outlined, 'Accounts tab', [
-    'Your shared accounts with every profile and who is in it.',
+    'Two parts at the top: Shared and Personal.',
+    'Shared: your Netflix, ChatGPT... accounts with every profile and who is in it.',
+    'Personal: subscriptions made on the customer\'s own email, grouped by product.',
     'Add user to a profile straight from the account.',
     'Set your account end date – you get reminded before it ends.',
   ]),
