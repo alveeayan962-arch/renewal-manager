@@ -39,6 +39,26 @@ const Map<String, String> soundNames = {
 /// Rebuilds the app when the theme changes.
 final ValueNotifier<int> themeVersion = ValueNotifier<int>(0);
 
+const String defaultLoginTpl = '''আসসালামু আলাইকুম {name},
+আপনার {product} অ্যাকাউন্টের তথ্য:
+
+Mail: {login}
+Password: {password}
+Profile: {profile}
+PIN: {pin}
+মেয়াদ: {date} পর্যন্ত
+
+📌 ব্যবহারের নির্দেশনা:
+▪ শুধুমাত্র ১টি নির্ধারিত ডিভাইসে লগইন করবেন।
+▪ প্রোফাইলের নাম ও PIN পরিবর্তন করবেন না।
+▪ সাবস্ক্রিপশন-সংক্রান্ত কোনো তথ্য পরিবর্তন করবেন না।
+▪ কোনো সমস্যা হলে স্ক্রিনশটসহ আমাদের মেসেজ দিন।''';
+
+const String defaultFamilyTpl = '''আসসালামু আলাইকুম {name},
+আপনার {product} যুক্ত করা হয়েছে: {email}
+মেয়াদ: {date} পর্যন্ত
+আপনার ইমেইলে আসা Family invitation টি Accept করুন। কোনো সমস্যা হলে আমাদের জানাবেন।''';
+
 /// Default values for one digital product, so notes fill themselves in.
 class ProductInfo {
   ProductInfo({
@@ -48,6 +68,8 @@ class ProductInfo {
     this.price = 0,
     this.profiles = 5,
     this.perProfile = 2,
+    this.style = 'profiles',
+    this.loginTpl = '',
   });
 
   String name;
@@ -56,6 +78,11 @@ class ProductInfo {
   double price;
   int profiles;
   int perProfile;
+  String style; // profiles | family | login
+  String loginTpl; // empty = default
+
+  String get loginMessage =>
+      loginTpl.isNotEmpty ? loginTpl : (style == 'family' ? defaultFamilyTpl : defaultLoginTpl);
 
   Map<String, Object?> toJson() => {
         'name': name,
@@ -64,6 +91,8 @@ class ProductInfo {
         'price': price,
         'profiles': profiles,
         'perProfile': perProfile,
+        'style': style,
+        'loginTpl': loginTpl,
       };
 
   static ProductInfo fromJson(Object? j) {
@@ -76,21 +105,27 @@ class ProductInfo {
       price: m['price'] is num ? (m['price'] as num).toDouble() : 0,
       profiles: m['profiles'] is int ? m['profiles'] as int : 5,
       perProfile: m['perProfile'] is int ? m['perProfile'] as int : 2,
+      style: const ['profiles', 'family', 'login'].contains(m['style'])
+          ? m['style'] as String
+          : ((m['profiles'] is int && (m['profiles'] as int) == 0) ? 'login' : 'profiles'),
+      loginTpl: (m['loginTpl'] ?? '').toString(),
     );
   }
 }
 
 List<ProductInfo> _defaultProducts() => [
-      ProductInfo(name: 'Netflix', profiles: 5, perProfile: 2),
+      ProductInfo(name: 'Netflix', profiles: 5, perProfile: 3),
       ProductInfo(name: 'Amazon Prime', profiles: 6, perProfile: 2),
-      ProductInfo(name: 'YouTube Premium', type: 'personal', profiles: 0),
-      ProductInfo(name: 'ChatGPT Plus', profiles: 0, perProfile: 3),
-      ProductInfo(name: 'Claude Pro', type: 'personal', profiles: 0),
-      ProductInfo(name: 'Perplexity Pro', type: 'personal', profiles: 0),
-      ProductInfo(name: 'Gamma Pro', type: 'personal', profiles: 0),
-      ProductInfo(name: 'Canva Pro', type: 'personal', profiles: 0),
-      ProductInfo(name: 'QuillBot', profiles: 0, perProfile: 3),
-      ProductInfo(name: 'Office 365', type: 'personal', profiles: 0),
+      ProductInfo(
+          name: 'Google One Storage', style: 'family', profiles: 0, perProfile: 5, duration: '6 months'),
+      ProductInfo(name: 'YouTube Premium', type: 'personal', style: 'family', profiles: 0, perProfile: 5),
+      ProductInfo(name: 'ChatGPT Plus', style: 'login', profiles: 0, perProfile: 3),
+      ProductInfo(name: 'Claude Pro', type: 'personal', style: 'login', profiles: 0),
+      ProductInfo(name: 'Perplexity Pro', type: 'personal', style: 'login', profiles: 0),
+      ProductInfo(name: 'Gamma Pro', type: 'personal', style: 'login', profiles: 0),
+      ProductInfo(name: 'Canva Pro', type: 'personal', style: 'login', profiles: 0),
+      ProductInfo(name: 'QuillBot', style: 'login', profiles: 0, perProfile: 3),
+      ProductInfo(name: 'Office 365', type: 'personal', style: 'login', profiles: 0),
     ];
 
 /// All user-customizable settings. Stored as one JSON value in the database.

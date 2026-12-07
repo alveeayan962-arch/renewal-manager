@@ -111,6 +111,12 @@ class _CustomerFormState extends State<CustomerForm> {
 }
 
 // ================= Shared account =================
+const Map<String, String> accountStyles = {
+  'profiles': 'Profiles (Netflix, Prime)',
+  'family': 'Family members (Google storage, YouTube)',
+  'login': 'Shared login (ChatGPT, QuillBot)',
+};
+
 class AccountForm extends StatefulWidget {
   const AccountForm({super.key, this.account});
 
@@ -122,13 +128,16 @@ class AccountForm extends StatefulWidget {
 
 class _AccountFormState extends State<AccountForm> {
   final service = TextEditingController();
+  final plan = TextEditingController();
   final login = TextEditingController();
   final password = TextEditingController();
+  final mailPassword = TextEditingController();
   final supplier = TextEditingController();
-  final cost = TextEditingController();
   final note = TextEditingController();
-  final profileCount = TextEditingController(text: '5');
-  final slots = TextEditingController(text: '2');
+  int profiles = 5;
+  int spots = 2;
+  String style = 'profiles';
+  bool active = true;
   DateTime? expiry;
   bool showPass = false;
   bool saving = false;
@@ -141,46 +150,93 @@ class _AccountFormState extends State<AccountForm> {
     final a = widget.account;
     if (a != null) {
       service.text = a.service;
+      plan.text = a.plan;
       login.text = a.login;
       password.text = a.password;
+      mailPassword.text = a.mailPassword;
       supplier.text = a.supplier;
-      cost.text = numText(a.cost);
       note.text = a.note;
-      slots.text = a.slotsPerProfile.toString();
+      spots = a.slotsPerProfile;
+      style = a.style;
+      active = !a.isDead;
       expiry = a.expiry;
     }
   }
 
   @override
   void dispose() {
-    for (final c in [service, login, password, supplier, cost, note, profileCount, slots]) {
+    for (final c in [service, plan, login, password, mailPassword, supplier, note]) {
       c.dispose();
     }
     super.dispose();
   }
 
+  void _applyProduct(String v) {
+    setState(() {
+      service.text = v;
+      final info = cfg.product(v);
+      if (info == null) return;
+      if (!isEdit) {
+        style = info.style == 'profiles' && info.profiles == 0 ? 'login' : info.style;
+        profiles = info.profiles > 0 ? info.profiles : 5;
+      }
+      spots = info.perProfile;
+      if (expiry == null && isValidDuration(info.duration)) expiry = applyDuration(today(), info.duration);
+    });
+  }
+
   Future<void> _save() async {
     if (service.text.trim().isEmpty) {
-      toast(context, 'Please write the service name');
+      toast(context, 'Choose or write the product');
       return;
     }
     setState(() => saving = true);
+    final old = widget.account;
     final a = Account(
-      id: widget.account?.id,
+      id: old?.id,
       service: service.text.trim(),
+      plan: plan.text.trim(),
       login: login.text.trim(),
       password: password.text,
+      mailPassword: mailPassword.text,
       supplier: supplier.text.trim(),
-      cost: widget.account?.cost ?? 0,
+      cost: old?.cost ?? 0,
       expiry: expiry,
-      slotsPerProfile: (int.tryParse(slots.text.trim()) ?? 1).clamp(1, 50).toInt(),
+      slotsPerProfile: spots.clamp(1, 50).toInt(),
+      style: style,
+      status: active ? 'active' : 'dead',
       note: note.text.trim(),
     );
-    final id = await DB.saveAccount(a,
-        newProfiles: isEdit ? 0 : (int.tryParse(profileCount.text.trim()) ?? 0).clamp(0, 30).toInt());
+    final id = await DB.saveAccount(a, newProfiles: !isEdit && style == 'profiles' ? profiles : 0);
     dataChanged();
     if (mounted) Navigator.pop(context, id);
   }
+
+  Widget _counter(String label, int value, int min, ValueChanged<int> onChanged) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          Expanded(child: Text(label)),
+          IconButton.outlined(
+              onPressed: value > min ? () => onChanged(value - 1) : null, icon: const Icon(Icons.remove)),
+          SizedBox(width: 40, child: Text('$value', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18))),
+          IconButton.outlined(onPressed: () => onChanged(value + 1), icon: const Icon(Icons.add)),
+        ],
+      ),
+    );
+  }
+
+  Widget _secret(TextEditingController c, String label) => TextField(
+        controller: c,
+        obscureText: !showPass,
+        decoration: _dec(label).copyWith(
+          suffixIcon: IconButton(
+            icon: Icon(showPass ? Icons.visibility_off : Icons.visibility),
+            onPressed: () => setState(() => showPass = !showPass),
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -189,74 +245,50 @@ class _AccountFormState extends State<AccountForm> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          TextField(controller: service, decoration: _dec('Service', hint: 'e.g. Netflix'),
-              onChanged: (_) => setState(() {})),
+          const FieldLabel('Product'),
+          ChoiceWrap(options: cfg.products, selected: service.text, onSelected: _applyProduct),
           const SizedBox(height: 8),
-          ChoiceWrap(
-            options: cfg.products,
-            selected: service.text,
-            onSelected: (v) => setState(() {
-              service.text = v;
-              final info = cfg.product(v);
-              if (info != null) {
-                if (!isEdit) profileCount.text = '${info.profiles}';
-                slots.text = '${info.perProfile}';
-                if (expiry == null && isValidDuration(info.duration)) {
-                  expiry = applyDuration(today(), info.duration);
-                }
-              }
-            }),
+          TextField(
+            controller: service,
+            decoration: _dec('Or type product name'),
+            onChanged: (_) => setState(() {}),
           ),
+          _gap,
+          TextField(controller: plan, decoration: _dec('Plan (optional)', hint: '5 TB · 18 months')),
+          const FieldLabel('How customers use it'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final e in accountStyles.entries)
+                ChoiceChip(
+                  label: Text(e.value),
+                  selected: style == e.key,
+                  onSelected: (_) => setState(() => style = e.key),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (style == 'profiles') ...[
+            if (!isEdit) _counter('Profiles', profiles, 1, (v) => setState(() => profiles = v)),
+            _counter('People per profile', spots, 1, (v) => setState(() => spots = v)),
+            if (isEdit)
+              const Text('Add, rename or delete profiles on the account page.', style: TextStyle(fontSize: 12)),
+          ] else
+            _counter(style == 'family' ? 'Family spots' : 'People sharing', spots, 1, (v) => setState(() => spots = v)),
           const FieldLabel('Login'),
           TextField(
             controller: login,
             keyboardType: TextInputType.emailAddress,
-            decoration: _dec('Email / username'),
+            decoration: _dec('Mail / username'),
           ),
           _gap,
-          TextField(
-            controller: password,
-            obscureText: !showPass,
-            decoration: _dec('Password').copyWith(
-              suffixIcon: IconButton(
-                icon: Icon(showPass ? Icons.visibility_off : Icons.visibility),
-                onPressed: () => setState(() => showPass = !showPass),
-              ),
-            ),
-          ),
-          const FieldLabel('Profiles'),
-          Row(
-            children: [
-              if (!isEdit) ...[
-                Expanded(
-                  child: TextField(
-                    controller: profileCount,
-                    keyboardType: TextInputType.number,
-                    decoration: _dec('How many profiles'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-              ],
-              Expanded(
-                child: TextField(
-                  controller: slots,
-                  keyboardType: TextInputType.number,
-                  decoration: _dec('Users per profile'),
-                ),
-              ),
-            ],
-          ),
-          if (!isEdit)
-            const Padding(
-              padding: EdgeInsets.only(top: 6),
-              child: Text('Use 0 profiles for accounts without profiles (e.g. ChatGPT). '
-                  'You can add, rename or delete profiles later.'),
-            ),
+          _secret(password, style == 'profiles' ? 'Account password (e.g. Netflix pass)' : 'Password'),
+          _gap,
+          _secret(mailPassword, 'Mail password (optional)'),
           const FieldLabel('My account'),
-          TextField(controller: supplier, decoration: _dec('Bought from (optional)')),
-          _gap,
           DateField(
-            label: 'My account expires on',
+            label: 'My account ends on',
             value: expiry,
             allowClear: true,
             onChanged: (d) => setState(() => expiry = d),
@@ -266,14 +298,19 @@ class _AccountFormState extends State<AccountForm> {
             spacing: 8,
             children: [
               for (final d in cfg.durations)
-                ActionChip(
-                  label: Text('+$d'),
-                  onPressed: () => setState(() => expiry = applyDuration(today(), d)),
-                ),
+                ActionChip(label: Text('+$d'), onPressed: () => setState(() => expiry = applyDuration(today(), d))),
             ],
           ),
-          const FieldLabel('Note (optional)'),
-          TextField(controller: note, maxLines: 2, decoration: _dec('Note')),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Account is working'),
+            subtitle: Text(active ? 'Active ✅' : 'Dead ❌ – move members to another account'),
+            value: active,
+            onChanged: (v) => setState(() => active = v),
+          ),
+          TextField(controller: supplier, decoration: _dec('Bought from (optional)')),
+          _gap,
+          TextField(controller: note, maxLines: 2, decoration: _dec('Note (optional)')),
           _saveButton(saving ? null : _save),
         ],
       ),

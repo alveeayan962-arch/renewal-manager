@@ -254,7 +254,7 @@ class _RenewalNotePageState extends State<RenewalNotePage> {
       customerId: customerId,
       product: product.text.trim(),
       type: type,
-      login: shared ? '' : ownLogin.text.trim(),
+      login: ownLogin.text.trim(),
       accountId: shared ? accountId : null,
       profileId: shared ? profileId : null,
       start: bought,
@@ -371,17 +371,17 @@ class _RenewalNotePageState extends State<RenewalNotePage> {
             selected: type == 'personal' ? 'Personal' : 'Shared',
             onSelected: (v) => setState(() => type = v.toLowerCase()),
           ),
-          if (type == 'personal') ...[
-            const SizedBox(height: 10),
-            TextField(
-              controller: ownLogin,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(
-                labelText: 'Their account email (optional)',
-                border: OutlineInputBorder(),
-              ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: ownLogin,
+            keyboardType: TextInputType.emailAddress,
+            decoration: InputDecoration(
+              labelText: type == 'personal' ? 'Their account email (optional)' : 'Their email (optional, for family)',
+              border: const OutlineInputBorder(),
+              isDense: true,
             ),
-          ] else ...[
+          ),
+          if (type != 'personal') ...[
             const FieldLabel('Which account'),
             if (accs.isEmpty)
               const Text('No shared account saved yet. Add it in the Accounts tab.')

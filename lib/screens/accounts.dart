@@ -5,6 +5,7 @@ import '../db.dart';
 import '../forms.dart';
 import '../utils.dart';
 import '../widgets.dart';
+import 'keep_import.dart';
 import 'quick.dart';
 
 class _TabData {
@@ -32,7 +33,13 @@ class _AccountsTabState extends State<AccountsTab> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Accounts')),
+      appBar: AppBar(title: const Text('Accounts'), actions: [
+        TextButton.icon(
+          icon: const Icon(Icons.content_paste_go),
+          label: const Text('Import from Keep'),
+          onPressed: () => push<void>(context, const KeepImportPage()),
+        ),
+      ]),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => personal
             ? push<void>(context, const RenewalNotePage(personal: true))
@@ -143,6 +150,7 @@ class _AccountData {
   final List<Sub> users;
 }
 
+/// One account, shown like a Keep note: login details, profiles/members and their end dates.
 class AccountPage extends StatefulWidget {
   const AccountPage({super.key, required this.id});
 
@@ -184,11 +192,13 @@ class _AccountPageState extends State<AccountPage> {
               ),
               PopupMenuButton<String>(
                 onSelected: (v) => _menu(context, v, a, d),
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'message', child: Text('Message all users')),
-                  PopupMenuItem(value: 'renew', child: Text('I renewed this account')),
-                  PopupMenuItem(value: 'profile', child: Text('Add profile')),
-                  PopupMenuItem(value: 'delete', child: Text('Delete account')),
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: 'message', child: Text('Message all members')),
+                  const PopupMenuItem(value: 'move', child: Text('Move all members to another account')),
+                  const PopupMenuItem(value: 'renew', child: Text('I renewed this account')),
+                  PopupMenuItem(value: 'status', child: Text(a.isDead ? 'Mark as working ✅' : 'Mark as dead ❌')),
+                  if (a.usesProfiles) const PopupMenuItem(value: 'profile', child: Text('Add profile')),
+                  const PopupMenuItem(value: 'delete', child: Text('Delete account')),
                 ],
               ),
             ],
@@ -196,86 +206,43 @@ class _AccountPageState extends State<AccountPage> {
           body: ListView(
             padding: const EdgeInsets.only(bottom: 32),
             children: [
-              Card(
-                margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Column(
-                    children: [
-                      _info(context, Icons.alternate_email, 'Login', a.login, copy: true),
-                      _info(context, Icons.key_outlined, 'Password',
-                          showPass ? a.password : (a.password.isEmpty ? '' : '••••••••'),
-                          copyValue: a.password,
-                          extra: IconButton(
-                            icon: Icon(showPass ? Icons.visibility_off : Icons.visibility),
-                            onPressed: () => setState(() => showPass = !showPass),
-                          )),
-                      if (a.supplier.isNotEmpty) _info(context, Icons.store_outlined, 'Bought from', a.supplier),
-                      ListTile(
-                        dense: true,
-                        leading: const Icon(Icons.event_outlined),
-                        title: const Text('My account expires'),
-                        subtitle: Text(a.expiry == null ? 'Not set' : fmtDate(a.expiry)),
-                        trailing: a.expiry == null ? null : expiryChip(a.expiry!),
-                      ),
-                      ListTile(
-                        dense: true,
-                        leading: const Icon(Icons.people_outline),
-                        title: const Text('Users'),
-                        subtitle: Text(a.capacity > 0
-                            ? '${d.users.length} of ${a.capacity} spots used · ${a.slotsPerProfile} per profile'
-                            : '${d.users.length} users'),
-                      ),
-                      if (a.note.isNotEmpty)
-                        ListTile(dense: true, leading: const Icon(Icons.notes), title: Text(a.note)),
-                    ],
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.campaign_outlined),
-                  label: const Text('Message all users (e.g. new password)'),
-                  onPressed: d.users.isEmpty
-                      ? null
-                      : () => push<void>(context, BroadcastPage(account: a, users: d.users)),
-                ),
-              ),
-              for (final p in d.profiles)
-                _ProfileCard(
-                  account: a,
-                  profile: p,
-                  users: d.users.where((u) => u.profileId == p.id).toList(),
-                ),
-              if (d.profiles.isEmpty || noProfile.isNotEmpty)
+              _header(context, a, d),
+              if (a.isDead)
                 Card(
-                  margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      ListTile(
-                        title: Text(d.profiles.isEmpty ? 'Users' : 'Not in a profile'),
-                        subtitle: Text('${noProfile.length} users'),
-                      ),
-                      for (final u in noProfile) SubTile(u),
-                      if (d.profiles.isEmpty)
-                        TextButton.icon(
-                          icon: const Icon(Icons.person_add_alt_1),
-                          label: const Text('Add user'),
-                          onPressed: () => push<void>(context, RenewalNotePage(accountId: a.id)),
-                        ),
-                    ],
+                  margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                  color: Colors.red.withValues(alpha: 0.12),
+                  child: ListTile(
+                    leading: const Icon(Icons.error_outline, color: Colors.red),
+                    title: const Text('This account is dead'),
+                    subtitle: Text('${d.users.length} members still here. Move them to a working account.'),
+                    trailing: TextButton(onPressed: () => _move(context, a), child: const Text('Move')),
                   ),
                 ),
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: TextButton.icon(
-                  icon: const Icon(Icons.add),
-                  label: const Text('Add profile'),
-                  onPressed: () => _editProfile(context, Profile(accountId: a.id!, name: 'Profile ${d.profiles.length + 1}')),
+              if (a.usesProfiles) ...[
+                for (final p in d.profiles)
+                  _ProfileCard(
+                    account: a,
+                    profile: p,
+                    users: d.users.where((u) => u.profileId == p.id).toList(),
+                  ),
+                if (noProfile.isNotEmpty)
+                  _MembersCard(account: a, title: 'Not in a profile', users: noProfile, showEmpty: false),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: TextButton.icon(
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add profile'),
+                    onPressed: () => _editProfile(
+                        context, Profile(accountId: a.id!, name: 'Profile-${d.profiles.length + 1}')),
+                  ),
                 ),
-              ),
+              ] else
+                _MembersCard(
+                  account: a,
+                  title: a.style == 'family' ? 'Family members' : 'People using this login',
+                  users: d.users,
+                  showEmpty: true,
+                ),
             ],
           ),
         );
@@ -283,37 +250,95 @@ class _AccountPageState extends State<AccountPage> {
     );
   }
 
-  Widget _info(BuildContext context, IconData icon, String label, String value,
-      {bool copy = false, String? copyValue, Widget? extra}) {
-    final toCopy = copyValue ?? (copy ? value : null);
-    return ListTile(
-      dense: true,
-      leading: Icon(icon),
-      title: Text(label),
-      subtitle: Text(value.isEmpty ? '-' : value),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (extra != null) extra,
-          if (toCopy != null && toCopy.isNotEmpty)
-            IconButton(
-              tooltip: 'Copy',
-              icon: const Icon(Icons.copy, size: 20),
-              onPressed: () => copyText(context, toCopy, label),
+  Widget _header(BuildContext context, Account a, _AccountData d) {
+    Widget row(String label, String value, {String? copy, Widget? extra}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 96,
+                child: Text(label, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              ),
+              Expanded(child: Text(value.isEmpty ? '-' : value, maxLines: 1, overflow: TextOverflow.ellipsis)),
+              if (extra != null) extra,
+              if (copy != null && copy.isNotEmpty)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Copy',
+                  icon: const Icon(Icons.copy, size: 18),
+                  onPressed: () => copyText(context, copy, label),
+                ),
+            ],
+          ),
+        );
+    String hide(String v) => v.isEmpty ? '' : (showPass ? v : '••••••••');
+    final used = d.users.length;
+    final cap = a.usesProfiles ? d.profiles.length * a.slotsPerProfile : a.slotsPerProfile;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (a.plan.isNotEmpty) Text(a.plan, style: Theme.of(context).textTheme.titleMedium),
+                a.isDead ? const StatusChip('Dead ❌', Colors.red) : const StatusChip('Active ✅', Colors.green),
+                if (a.expiry != null) expiryChip(a.expiry!),
+                StatusChip('$used of $cap used', used >= cap ? Colors.orange : Colors.blueGrey),
+              ],
             ),
-        ],
+            const SizedBox(height: 8),
+            row('Mail', a.login, copy: a.login),
+            row('Password', hide(a.password),
+                copy: a.password,
+                extra: a.password.isEmpty && a.mailPassword.isEmpty
+                    ? null
+                    : IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(showPass ? Icons.visibility_off : Icons.visibility, size: 18),
+                        onPressed: () => setState(() => showPass = !showPass),
+                      )),
+            if (a.mailPassword.isNotEmpty) row('Mail pass', hide(a.mailPassword), copy: a.mailPassword),
+            if (a.expiry != null) row('Ends on', fmtDate(a.expiry)),
+            if (a.supplier.isNotEmpty) row('Bought from', a.supplier),
+            if (a.note.isNotEmpty) row('Note', a.note),
+          ],
+        ),
       ),
     );
+  }
+
+  Future<void> _move(BuildContext context, Account a) async {
+    final to = await pickAccountId(context);
+    if (to == null || to == 0 || to == a.id || !context.mounted) return;
+    if (!await confirm(context, 'Move all members?',
+        'Everyone keeps their end date. Profile 1 goes to profile 1, and so on.',
+        yes: 'Move')) {
+      return;
+    }
+    final n = await DB.moveMembers(a.id!, to);
+    dataChanged();
+    if (!context.mounted) return;
+    toast(context, '$n members moved. Send them the new login.');
+    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => AccountPage(id: to)));
   }
 
   Future<void> _menu(BuildContext context, String v, Account a, _AccountData d) async {
     switch (v) {
       case 'message':
         if (d.users.isEmpty) {
-          toast(context, 'No users in this account');
+          toast(context, 'No members in this account');
           return;
         }
         await push<void>(context, BroadcastPage(account: a, users: d.users));
+        break;
+      case 'move':
+        await _move(context, a);
         break;
       case 'renew':
         final base = a.expiry != null && a.expiry!.isAfter(today()) ? a.expiry! : today();
@@ -322,14 +347,19 @@ class _AccountPageState extends State<AccountPage> {
         a.expiry = picked;
         await DB.saveAccount(a);
         dataChanged();
-        if (context.mounted) toast(context, 'New expiry: ${fmtDate(picked)}');
+        if (context.mounted) toast(context, 'New end date: ${fmtDate(picked)}');
+        break;
+      case 'status':
+        a.status = a.isDead ? 'active' : 'dead';
+        await DB.saveAccount(a);
+        dataChanged();
         break;
       case 'profile':
-        await _editProfile(context, Profile(accountId: a.id!, name: 'Profile ${d.profiles.length + 1}'));
+        await _editProfile(context, Profile(accountId: a.id!, name: 'Profile-${d.profiles.length + 1}'));
         break;
       case 'delete':
         if (await confirm(context, 'Delete ${a.title}?',
-            'The account and its profiles will be deleted. Customers and their subscriptions stay.')) {
+            'The account and its profiles will be deleted. Customers and their notes stay.')) {
           await DB.deleteAccount(a.id!);
           dataChanged();
           if (context.mounted) Navigator.pop(context);
@@ -354,7 +384,7 @@ Future<void> _editProfile(BuildContext context, Profile p) async {
           TextField(
             controller: pin,
             keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'Profile PIN (optional)'),
+            decoration: const InputDecoration(labelText: 'PIN (optional)'),
           ),
         ],
       ),
@@ -371,6 +401,72 @@ Future<void> _editProfile(BuildContext context, Profile p) async {
   dataChanged();
 }
 
+/// One compact member line, like a line in a Keep note.
+class _MemberRow extends StatelessWidget {
+  const _MemberRow(this.u, this.account);
+
+  final Sub u;
+  final Account account;
+
+  @override
+  Widget build(BuildContext context) {
+    final sub = <String>[
+      if (u.login.isNotEmpty && u.customerName != u.login) u.login,
+      if (u.quota.isNotEmpty) u.quota,
+    ].join(' · ');
+    return InkWell(
+      onTap: () => showMemberSheet(context, account, sub: u),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 6, 4, 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(u.who, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  if (sub.isNotEmpty)
+                    Text(sub,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall),
+                ],
+              ),
+            ),
+            expiryChip(u.expiry),
+            PopupMenuButton<String>(
+              onSelected: (v) async {
+                switch (v) {
+                  case 'login':
+                    await sendLoginMessage(context, u);
+                  case 'msg':
+                    await sendRenewMessage(context, u);
+                  case 'renew':
+                    await quickRenew(context, u);
+                  case 'stop':
+                    await notRenewing(context, u);
+                  case 'edit':
+                    await showMemberSheet(context, account, sub: u);
+                  case 'details':
+                    await showSubDetails(context, u);
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'login', child: Text('Send login')),
+                PopupMenuItem(value: 'msg', child: Text('Send renew message')),
+                PopupMenuItem(value: 'renew', child: Text('Renewed')),
+                PopupMenuItem(value: 'stop', child: Text('Not renewing')),
+                PopupMenuItem(value: 'edit', child: Text('Edit')),
+                PopupMenuItem(value: 'details', child: Text('Details')),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _ProfileCard extends StatelessWidget {
   const _ProfileCard({required this.account, required this.profile, required this.users});
 
@@ -383,45 +479,346 @@ class _ProfileCard extends StatelessWidget {
     final slots = account.slotsPerProfile;
     final full = users.length >= slots;
     return Card(
-      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ListTile(
-            title: Text(profile.pin.isEmpty ? profile.name : '${profile.name}  ·  PIN ${profile.pin}',
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text(
-              full ? 'Full · ${users.length} of $slots used' : '${users.length} of $slots used · ${slots - users.length} free',
-              style: TextStyle(color: full ? Colors.orange : Colors.green),
-            ),
-            trailing: PopupMenuButton<String>(
-              onSelected: (v) async {
-                if (v == 'edit') {
-                  await _editProfile(context, profile);
-                } else if (v == 'delete') {
-                  if (await confirm(context, 'Delete ${profile.name}?',
-                      'Users in this profile stay, but will show as "Not in a profile".')) {
-                    await DB.deleteProfile(profile.id!);
-                    dataChanged();
-                  }
-                }
-              },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'edit', child: Text('Rename / PIN')),
-                PopupMenuItem(value: 'delete', child: Text('Delete profile')),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 4, 0),
+            child: Row(
+              children: [
+                Text(profile.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                if (profile.pin.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Text('PIN ${profile.pin}', style: Theme.of(context).textTheme.bodySmall),
+                ],
+                const Spacer(),
+                StatusChip(full ? 'Full $slots/$slots' : '${users.length} of $slots',
+                    full ? Colors.orange : Colors.blueGrey),
+                PopupMenuButton<String>(
+                  onSelected: (v) async {
+                    if (v == 'edit') {
+                      await _editProfile(context, profile);
+                    } else if (v == 'delete') {
+                      if (await confirm(context, 'Delete ${profile.name}?',
+                          'Members in this profile stay, under "Not in a profile".')) {
+                        await DB.deleteProfile(profile.id!);
+                        dataChanged();
+                      }
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'edit', child: Text('Rename / PIN')),
+                    PopupMenuItem(value: 'delete', child: Text('Delete profile')),
+                  ],
+                ),
               ],
             ),
           ),
-          for (final u in users) SubTile(u),
-          TextButton.icon(
-            icon: const Icon(Icons.person_add_alt_1),
-            label: Text('Add user to ${profile.name}'),
-            onPressed: () => push<void>(
-              context,
-              RenewalNotePage(accountId: account.id, profileId: profile.id),
+          for (final u in users) _MemberRow(u, account),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.add),
+              label: Text('Add to ${profile.name}'),
+              onPressed: () => showMemberSheet(context, account, profile: profile),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Members of a family / shared-login account, with empty spots shown.
+class _MembersCard extends StatelessWidget {
+  const _MembersCard({required this.account, required this.title, required this.users, required this.showEmpty});
+
+  final Account account;
+  final String title;
+  final List<Sub> users;
+  final bool showEmpty;
+
+  @override
+  Widget build(BuildContext context) {
+    final empty = showEmpty ? (account.slotsPerProfile - users.length).clamp(0, 50).toInt() : 0;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Row(
+              children: [
+                Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                const Spacer(),
+                if (showEmpty) StatusChip('${users.length} of ${account.slotsPerProfile}', Colors.blueGrey),
+              ],
+            ),
+          ),
+          for (final u in users) _MemberRow(u, account),
+          for (var i = 0; i < empty; i++)
+            ListTile(
+              dense: true,
+              title: Text('Empty spot ${users.length + i + 1}',
+                  style: TextStyle(color: Theme.of(context).colorScheme.outline)),
+              trailing: TextButton.icon(
+                icon: const Icon(Icons.add),
+                label: const Text('Add'),
+                onPressed: () => showMemberSheet(context, account),
+              ),
+            ),
+          if (empty == 0)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                icon: const Icon(Icons.add),
+                label: const Text('Add member'),
+                onPressed: () => showMemberSheet(context, account),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Quick add / edit of one member, right from the account card.
+Future<void> showMemberSheet(BuildContext context, Account account, {Profile? profile, Sub? sub}) async {
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => _MemberSheet(account: account, profile: profile, sub: sub),
+  );
+}
+
+class _MemberSheet extends StatefulWidget {
+  const _MemberSheet({required this.account, this.profile, this.sub});
+
+  final Account account;
+  final Profile? profile;
+  final Sub? sub;
+
+  @override
+  State<_MemberSheet> createState() => _MemberSheetState();
+}
+
+class _MemberSheetState extends State<_MemberSheet> {
+  final name = TextEditingController();
+  final email = TextEditingController();
+  final phone = TextEditingController();
+  final quota = TextEditingController();
+  String? duration;
+  late DateTime start;
+  DateTime? expiry; // null = no end date
+  bool saving = false;
+
+  bool get isEdit => widget.sub != null;
+  bool get family => widget.account.style == 'family';
+
+  @override
+  void initState() {
+    super.initState();
+    final s = widget.sub;
+    if (s != null) {
+      name.text = s.customerName == s.login ? '' : s.customerName;
+      email.text = s.login;
+      phone.text = s.phone;
+      quota.text = s.quota;
+      start = s.start;
+      expiry = s.noEnd ? null : s.expiry;
+    } else {
+      start = today();
+      final info = cfg.product(widget.account.service);
+      duration = info != null && cfg.durations.contains(info.duration)
+          ? info.duration
+          : (cfg.durations.contains('1 month') ? '1 month' : null);
+      final d = duration;
+      expiry = d == null ? null : applyDuration(start, d);
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in [name, email, phone, quota]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _contacts() async {
+    final ct = await pickContact(context);
+    if (ct == null) return;
+    setState(() {
+      name.text = ct.name;
+      phone.text = ct.phone;
+    });
+  }
+
+  Future<void> _save({bool sendLogin = false}) async {
+    final n = name.text.trim();
+    final e = email.text.trim();
+    if (n.isEmpty && e.isEmpty) {
+      toast(context, 'Write a name or an email');
+      return;
+    }
+    setState(() => saving = true);
+    final old = widget.sub;
+    int customerId;
+    if (old != null) {
+      customerId = old.customerId;
+      final c = await DB.customer(customerId);
+      if (c != null) {
+        c.name = n.isNotEmpty ? n : e;
+        c.phone = phone.text.trim();
+        await DB.saveCustomer(c);
+      }
+    } else {
+      final c = await findOrCreateCustomer(n.isNotEmpty ? n : e, phone.text.trim());
+      customerId = c!.id!;
+    }
+    final id = await DB.saveSub(Sub(
+      id: old?.id,
+      customerId: customerId,
+      product: widget.account.service,
+      type: 'shared',
+      login: e,
+      quota: quota.text.trim(),
+      accountId: widget.account.id,
+      profileId: old?.profileId ?? widget.profile?.id,
+      start: start,
+      expiry: expiry ?? DateTime(9999, 12, 31),
+      price: old?.price ?? 0,
+      cost: old?.cost ?? 0,
+      active: old?.active ?? true,
+      note: old?.note ?? '',
+    ));
+    dataChanged();
+    if (sendLogin) {
+      final subs = await DB.subs(accountId: widget.account.id);
+      for (final s in subs) {
+        if (s.id == id && mounted) await sendLoginMessage(context, s);
+      }
+    }
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final where = widget.profile?.name ?? (widget.sub?.profileName.isNotEmpty == true ? widget.sub!.profileName : widget.account.service);
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(isEdit ? 'Edit member' : 'Add to $where', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.contacts_outlined),
+              label: const Text('Pick from phone contacts'),
+              onPressed: _contacts,
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: name,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Name', border: OutlineInputBorder(), isDense: true),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: email,
+              keyboardType: TextInputType.emailAddress,
+              decoration: InputDecoration(
+                labelText: family ? 'Their email (for family invite)' : 'Their email (optional)',
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: phone,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(
+                  labelText: 'WhatsApp number (optional)', border: OutlineInputBorder(), isDense: true),
+            ),
+            if (family) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (final q in const ['100 GB', '200 GB', '500 GB', '1 TB'])
+                    ChoiceChip(
+                      label: Text(q),
+                      selected: quota.text == q,
+                      onSelected: (_) => setState(() => quota.text = quota.text == q ? '' : q),
+                    ),
+                ],
+              ),
+            ],
+            const FieldLabel('How long'),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final d in cfg.durations)
+                  ChoiceChip(
+                    label: Text(d),
+                    selected: duration == d,
+                    onSelected: (_) => setState(() {
+                      duration = d;
+                      expiry = applyDuration(isEdit ? today() : start, d);
+                    }),
+                  ),
+                ChoiceChip(
+                  label: const Text('No end date'),
+                  selected: expiry == null,
+                  onSelected: (_) => setState(() {
+                    expiry = null;
+                    duration = null;
+                  }),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.event_available),
+              title: Text(expiry == null ? 'No end date (no reminder)' : 'Ends on ${fmtDate(expiry)}',
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: const Text('Tap to pick a date'),
+              onTap: () async {
+                final d = await pickDate(context, expiry);
+                if (d != null) {
+                  setState(() {
+                    expiry = d;
+                    duration = null;
+                  });
+                }
+              },
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(onPressed: saving ? null : () => _save(), child: const Text('Save')),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.icon(
+                    icon: const Icon(Icons.send, size: 18),
+                    label: const Text('Save + send login'),
+                    onPressed: saving ? null : () => _save(sendLogin: true),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -527,6 +924,15 @@ class _AccountsIntro extends StatelessWidget {
             icon: const Icon(Icons.add),
             label: const Text('Add my first shared account'),
             onPressed: () => push<void>(context, const AccountForm()),
+          ),
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 52,
+          child: OutlinedButton.icon(
+            icon: const Icon(Icons.content_paste_go),
+            label: const Text('Import from Google Keep'),
+            onPressed: () => push<void>(context, const KeepImportPage()),
           ),
         ),
       ],

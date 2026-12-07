@@ -72,6 +72,10 @@ class Account {
     this.expiry,
     this.slotsPerProfile = 2,
     this.note = '',
+    this.mailPassword = '',
+    this.plan = '',
+    this.status = 'active',
+    this.style = 'profiles',
     this.users = 0,
     this.profileCount = 0,
   });
@@ -87,9 +91,16 @@ class Account {
   String note;
   int users;
   int profileCount;
+  String mailPassword;
+  String plan; // e.g. "5 TB · 18 months"
+  String status; // active | dead
+  String style; // profiles | family | login
 
+  bool get isDead => status == 'dead';
+  bool get usesProfiles => style == 'profiles';
   String get title => login.isEmpty ? service : '$service · $login';
-  int get capacity => profileCount * slotsPerProfile;
+  /// Total spots: profiles × people per profile, or just the spots for family/login accounts.
+  int get capacity => usesProfiles ? profileCount * slotsPerProfile : slotsPerProfile;
 
   factory Account.fromMap(Map<String, Object?> m) => Account(
         id: _ni(m['id']),
@@ -101,6 +112,10 @@ class Account {
         expiry: parseIso(m['expiry']),
         slotsPerProfile: _i(m['slots_per_profile']) == 0 ? 1 : _i(m['slots_per_profile']),
         note: _s(m['note']),
+        mailPassword: _s(m['mail_password']),
+        plan: _s(m['plan']),
+        status: _s(m['status']).isEmpty ? 'active' : _s(m['status']),
+        style: _s(m['style']).isEmpty ? 'profiles' : _s(m['style']),
         users: _i(m['users']),
         profileCount: _i(m['profile_count']),
       );
@@ -114,6 +129,10 @@ class Account {
         'expiry': expiry == null ? null : toIso(expiry!),
         'slots_per_profile': slotsPerProfile,
         'note': note,
+        'mail_password': mailPassword,
+        'plan': plan,
+        'status': status,
+        'style': style,
       };
 }
 
@@ -156,6 +175,8 @@ class Sub {
     this.accountLogin = '',
     this.accountPassword = '',
     this.profileName = '',
+    this.profilePin = '',
+    this.quota = '',
   });
 
   int? id;
@@ -181,6 +202,14 @@ class Sub {
   String accountLogin;
   String accountPassword;
   String profileName;
+  String profilePin;
+  String quota; // e.g. "100 GB" for family storage
+
+  /// Saved without an end date (e.g. imported from Keep).
+  bool get noEnd => expiry.year >= 9999;
+
+  /// Customer label: name, or email when there is no name.
+  String get who => customerName.isNotEmpty ? customerName : login;
 
   String get place {
     final parts = <String>[];
@@ -218,6 +247,8 @@ class Sub {
         accountLogin: _s(m['a_login']),
         accountPassword: _s(m['a_password']),
         profileName: _s(m['p_name']),
+        profilePin: _s(m['p_pin']),
+        quota: _s(m['quota']),
       );
 
   Map<String, Object?> toMap() => {
@@ -233,6 +264,7 @@ class Sub {
         'note': note,
         'type': type,
         'login': login,
+        'quota': quota,
       };
 }
 
@@ -327,9 +359,9 @@ class DB {
   static const List<String> _schema = [
     'CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)',
     "CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT DEFAULT '', tag TEXT DEFAULT '', note TEXT DEFAULT '', created TEXT)",
-    "CREATE TABLE accounts (id INTEGER PRIMARY KEY AUTOINCREMENT, service TEXT NOT NULL, login TEXT DEFAULT '', password TEXT DEFAULT '', supplier TEXT DEFAULT '', cost REAL DEFAULT 0, expiry TEXT, slots_per_profile INTEGER DEFAULT 2, note TEXT DEFAULT '')",
+    "CREATE TABLE accounts (id INTEGER PRIMARY KEY AUTOINCREMENT, service TEXT NOT NULL, login TEXT DEFAULT '', password TEXT DEFAULT '', supplier TEXT DEFAULT '', cost REAL DEFAULT 0, expiry TEXT, slots_per_profile INTEGER DEFAULT 2, note TEXT DEFAULT '', mail_password TEXT DEFAULT '', plan TEXT DEFAULT '', status TEXT DEFAULT 'active', style TEXT DEFAULT 'profiles')",
     "CREATE TABLE profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, name TEXT NOT NULL, pin TEXT DEFAULT '')",
-    "CREATE TABLE subs (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE, product TEXT NOT NULL, account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL, profile_id INTEGER REFERENCES profiles(id) ON DELETE SET NULL, start TEXT, expiry TEXT NOT NULL, price REAL DEFAULT 0, cost REAL DEFAULT 0, active INTEGER DEFAULT 1, note TEXT DEFAULT '', type TEXT DEFAULT 'shared', login TEXT DEFAULT '')",
+    "CREATE TABLE subs (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE, product TEXT NOT NULL, account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL, profile_id INTEGER REFERENCES profiles(id) ON DELETE SET NULL, start TEXT, expiry TEXT NOT NULL, price REAL DEFAULT 0, cost REAL DEFAULT 0, active INTEGER DEFAULT 1, note TEXT DEFAULT '', type TEXT DEFAULT 'shared', login TEXT DEFAULT '', quota TEXT DEFAULT '')",
     "CREATE TABLE dues (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE, title TEXT DEFAULT '', total REAL DEFAULT 0, promised TEXT, created TEXT, note TEXT DEFAULT '')",
     "CREATE TABLE payments (id INTEGER PRIMARY KEY AUTOINCREMENT, due_id INTEGER NOT NULL REFERENCES dues(id) ON DELETE CASCADE, amount REAL DEFAULT 0, method TEXT DEFAULT '', date TEXT)",
     "CREATE TABLE sales (id INTEGER PRIMARY KEY AUTOINCREMENT, sub_id INTEGER REFERENCES subs(id) ON DELETE SET NULL, customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL, product TEXT, date TEXT, price REAL DEFAULT 0, cost REAL DEFAULT 0, kind TEXT DEFAULT 'new')",
@@ -343,12 +375,21 @@ class DB {
     final path = p.join(await getDatabasesPath(), 'renewal_manager.db');
     return openDatabase(
       path,
-      version: 2,
+      version: 3,
       onUpgrade: (db, oldV, newV) async {
         if (oldV < 2) {
           await db.execute("ALTER TABLE subs ADD COLUMN type TEXT DEFAULT 'shared'");
           await db.execute("ALTER TABLE subs ADD COLUMN login TEXT DEFAULT ''");
           await db.execute("UPDATE subs SET type = 'personal' WHERE account_id IS NULL");
+        }
+        if (oldV < 3) {
+          await db.execute("ALTER TABLE accounts ADD COLUMN mail_password TEXT DEFAULT ''");
+          await db.execute("ALTER TABLE accounts ADD COLUMN plan TEXT DEFAULT ''");
+          await db.execute("ALTER TABLE accounts ADD COLUMN status TEXT DEFAULT 'active'");
+          await db.execute("ALTER TABLE accounts ADD COLUMN style TEXT DEFAULT 'profiles'");
+          await db.execute("ALTER TABLE subs ADD COLUMN quota TEXT DEFAULT ''");
+          await db.execute(
+              "UPDATE accounts SET style = 'login' WHERE id NOT IN (SELECT DISTINCT account_id FROM profiles)");
         }
       },
       onConfigure: (db) async {
@@ -409,7 +450,7 @@ FROM customers c''';
   // ---------- Subscriptions ----------
   static const String _subSql = '''
 SELECT s.*, c.name AS c_name, c.phone AS c_phone,
-  a.service AS a_service, a.login AS a_login, a.password AS a_password, p.name AS p_name
+  a.service AS a_service, a.login AS a_login, a.password AS a_password, p.name AS p_name, p.pin AS p_pin
 FROM subs s
 JOIN customers c ON c.id = s.customer_id
 LEFT JOIN accounts a ON a.id = s.account_id
@@ -506,6 +547,21 @@ FROM accounts a''';
     }
     await d.update('accounts', a.toMap(), where: 'id = ?', whereArgs: [a.id]);
     return a.id!;
+  }
+
+  /// Moves every active member to another account. Profile N goes to profile N.
+  static Future<int> moveMembers(int fromId, int toId) async {
+    final d = await db;
+    final fromP = await profiles(fromId);
+    final toP = await profiles(toId);
+    final users = await subs(accountId: fromId, active: true);
+    for (final u in users) {
+      int? newProfile;
+      final i = fromP.indexWhere((p) => p.id == u.profileId);
+      if (i >= 0 && i < toP.length) newProfile = toP[i].id;
+      await d.update('subs', {'account_id': toId, 'profile_id': newProfile}, where: 'id = ?', whereArgs: [u.id]);
+    }
+    return users.length;
   }
 
   static Future<void> deleteAccount(int id) async {

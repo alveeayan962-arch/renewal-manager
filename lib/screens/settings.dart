@@ -735,7 +735,9 @@ class _ProductsPageState extends State<ProductsPage> {
                 p.type == 'personal' ? 'Personal' : 'Shared',
                 p.duration,
                 if (p.price > 0) money(p.price),
-                if (p.type == 'shared' && p.profiles > 0) '${p.profiles} profiles × ${p.perProfile}',
+                if (p.style == 'profiles') '${p.profiles} profiles × ${p.perProfile}',
+                if (p.style == 'family') 'Family ${p.perProfile}',
+                if (p.style == 'login') 'Shared login ${p.perProfile}',
               ].join(' · ')),
               trailing: IconButton(
                 icon: const Icon(Icons.delete_outline),
@@ -769,11 +771,14 @@ class _ProductEditPageState extends State<ProductEditPage> {
   late String duration = widget.product?.duration ?? '1 month';
   late int profiles = widget.product?.profiles ?? 5;
   late int perProfile = widget.product?.perProfile ?? 2;
+  late String style = widget.product?.style ?? 'profiles';
+  late final loginTpl = TextEditingController(text: widget.product?.loginMessage ?? defaultLoginTpl);
 
   @override
   void dispose() {
     name.dispose();
     price.dispose();
+    loginTpl.dispose();
     super.dispose();
   }
 
@@ -815,12 +820,44 @@ class _ProductEditPageState extends State<ProductEditPage> {
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(prefixText: '${cfg.currency} ', border: const OutlineInputBorder()),
           ),
-          if (type == 'shared') ...[
-            const FieldLabel('New shared account of this product has'),
-            _counter('Profiles (0 = no profiles)', profiles, 0, (v) => setState(() => profiles = v)),
+          const FieldLabel('Account style'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final e in const {'profiles': 'Profiles', 'family': 'Family members', 'login': 'Shared login'}.entries)
+                ChoiceChip(
+                  label: Text(e.value),
+                  selected: style == e.key,
+                  onSelected: (_) => setState(() => style = e.key),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (style == 'profiles') ...[
+            _counter('Profiles', profiles, 1, (v) => setState(() => profiles = v)),
             const SizedBox(height: 8),
             _counter('People per profile', perProfile, 1, (v) => setState(() => perProfile = v)),
-          ],
+          ] else
+            _counter(style == 'family' ? 'Family spots' : 'People sharing', perProfile, 1,
+                (v) => setState(() => perProfile = v)),
+          const FieldLabel('Login message (sent with "Send login")'),
+          TextField(
+            controller: loginTpl,
+            maxLines: 10,
+            minLines: 5,
+            decoration: const InputDecoration(
+              border: OutlineInputBorder(),
+              helperText: '{name} {product} {login} {password} {profile} {pin} {email} {date}',
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () => setState(() => loginTpl.text = style == 'family' ? defaultFamilyTpl : defaultLoginTpl),
+              child: const Text('Reset to default'),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.only(top: 28),
             child: SizedBox(
@@ -836,8 +873,11 @@ class _ProductEditPageState extends State<ProductEditPage> {
                   p.type = type;
                   p.duration = duration;
                   p.price = parseNum(price.text);
-                  p.profiles = profiles;
+                  p.profiles = style == 'profiles' ? profiles : 0;
                   p.perProfile = perProfile;
+                  p.style = style;
+                  final def = style == 'family' ? defaultFamilyTpl : defaultLoginTpl;
+                  p.loginTpl = loginTpl.text.trim() == def.trim() ? '' : loginTpl.text;
                   Navigator.pop(context, p);
                 },
                 child: const Text('Save'),

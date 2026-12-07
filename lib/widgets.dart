@@ -99,6 +99,7 @@ class StatusChip extends StatelessWidget {
 }
 
 StatusChip expiryChip(DateTime d) {
+  if (d.year >= 9999) return const StatusChip('No end date', Colors.grey);
   final n = daysLeft(d);
   return StatusChip(expiryText(n), expiryColor(n));
 }
@@ -331,7 +332,7 @@ class _BigChoice extends StatelessWidget {
 Future<void> quickRenew(BuildContext context, Sub s) async {
   final oldExpiry = s.expiry;
   final wasActive = s.active;
-  final base = s.active ? s.expiry : (s.expiry.isAfter(today()) ? s.expiry : today());
+  final base = s.noEnd ? today() : (s.active ? s.expiry : (s.expiry.isAfter(today()) ? s.expiry : today()));
   final label = defaultDurationFor(s);
   final newExpiry = applyDuration(base, label) ?? DateTime(base.year, base.month + 1, base.day);
   await DB.renewSub(s, newExpiry, s.price);
@@ -416,9 +417,14 @@ class SubTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final line2 = <String>[if (showCustomer) s.product, if (s.place.isNotEmpty) s.place].join(' · ');
+    final line2 = <String>[
+      if (showCustomer) s.product,
+      if (s.place.isNotEmpty) s.place,
+      if (!s.isPersonal && s.login.isNotEmpty && s.customerName != s.login) s.login,
+      if (s.quota.isNotEmpty) s.quota,
+    ].join(' · ');
     final n = daysLeft(s.expiry);
-    final needsAction = s.active && n <= 0;
+    final needsAction = s.active && !s.noEnd && n <= 0;
     return InkWell(
       onTap: () => showSubDetails(context, s),
       child: Padding(
@@ -432,7 +438,7 @@ class SubTile extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(showCustomer ? s.customerName : s.product,
+                      Text(showCustomer ? s.who : s.product,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.titleMedium),
@@ -458,6 +464,7 @@ class SubTile extends StatelessWidget {
                   itemBuilder: (_) => [
                     const PopupMenuItem(value: 'details', child: Text('Details')),
                     if (s.active) const PopupMenuItem(value: 'renew', child: Text('Renewed')),
+                    if (s.accountId != null) const PopupMenuItem(value: 'login', child: Text('Send login')),
                     PopupMenuItem(value: 'renew_custom', child: Text(s.active ? 'Renew (choose length)' : 'Renew again')),
                     const PopupMenuItem(value: 'edit', child: Text('Edit')),
                     if (s.active) const PopupMenuItem(value: 'stop', child: Text('Not renewing')),
@@ -505,6 +512,9 @@ class SubTile extends StatelessWidget {
         break;
       case 'renew':
         await quickRenew(context, s);
+        break;
+      case 'login':
+        await sendLoginMessage(context, s);
         break;
       case 'renew_custom':
         await showRenewSheet(context, s);
@@ -619,11 +629,16 @@ class AccountTile extends StatelessWidget {
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('$usage · ${a.profileCount} profiles'),
+          Text([
+            if (a.plan.isNotEmpty) a.plan,
+            usage,
+            if (a.usesProfiles) '${a.profileCount} profiles',
+          ].join(' · ')),
+          if (a.isDead) ...[const SizedBox(height: 4), const StatusChip('Dead ❌ – move members', Colors.red)],
           if (a.expiry != null) ...[const SizedBox(height: 4), expiryChip(a.expiry!)],
         ],
       ),
-      isThreeLine: a.expiry != null,
+      isThreeLine: a.expiry != null || a.isDead,
       trailing: const Icon(Icons.chevron_right),
       onTap: () => push<void>(context, AccountPage(id: a.id!)),
     );
@@ -664,7 +679,7 @@ class _RenewSheetState extends State<RenewSheet> {
   @override
   void initState() {
     super.initState();
-    fromToday = !s.active || daysLeft(s.expiry) < -3;
+    fromToday = s.noEnd || !s.active || daysLeft(s.expiry) < -3;
     duration = defaultDurationFor(s);
     if (!cfg.durations.contains(duration)) duration = null;
     final p = cfg.product(s.product);
@@ -1054,4 +1069,30 @@ void showUndoSnack(BuildContext context, SnackBar bar) {
       ctrl.close();
     } catch (_) {}
   });
+}
+
+
+/// Sends the product's login message (mail, password, profile, PIN, rules) on WhatsApp.
+Future<void> sendLoginMessage(BuildContext context, Sub s) async {
+  final acc = s.accountId == null ? null : await DB.account(s.accountId!);
+  if (!context.mounted) return;
+  final info = cfg.product(acc?.service ?? s.product);
+  final tpl = info?.loginMessage ?? defaultLoginTpl;
+  final text = fillTemplate(tpl, {
+    'name': s.customerName.isNotEmpty && s.customerName != s.login ? s.customerName : '',
+    'product': acc?.service ?? s.product,
+    'login': acc?.login ?? '',
+    'password': acc?.password ?? '',
+    'profile': s.profileName,
+    'pin': s.profilePin,
+    'email': s.login,
+    'date': s.noEnd ? '-' : fmtDate(s.expiry),
+  });
+  // Remove lines whose value ended up empty (e.g. "PIN: " for accounts without profiles).
+  final clean = text
+      .split('\n')
+      .where((l) => !RegExp(r'^[^:]{1,20}:\s*$').hasMatch(l.trim()))
+      .join('\n')
+      .replaceAll(' ,', ',');
+  await openWhatsApp(context, s.phone, clean);
 }

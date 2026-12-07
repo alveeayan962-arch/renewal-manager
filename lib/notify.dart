@@ -42,11 +42,11 @@ class DayPlan {
     for (final k in keys) {
       final list = expiring[k]!;
       final label = k == 0 ? 'Ends today' : (k == 1 ? 'Ends tomorrow' : 'Ends in $k days');
-      lines.add('$label: ${_names([for (final s in list) '${s.customerName} (${s.product})'])}');
+      lines.add('$label: ${_names([for (final s in list) '${s.who} (${s.product})'])}');
     }
     if (overstaying.isNotEmpty) {
       lines.add('Using extra days: ${_names([
-            for (final s in overstaying) '${s.customerName} (${-daysBetween(day, s.expiry)}d)'
+            for (final s in overstaying) '${s.who} (${-daysBetween(day, s.expiry)}d)'
           ])}');
     }
     if (dues.isNotEmpty) {
@@ -232,6 +232,7 @@ class Notifier {
   static DayPlan planFor(DateTime day, List<Sub> subs, List<Due> dues, List<Account> accounts) {
     final p = DayPlan(day);
     for (final s in subs) {
+      if (s.noEnd) continue;
       final n = daysBetween(day, s.expiry);
       if (n < 0) {
         p.overstaying.add(s);
