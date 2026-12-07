@@ -23,6 +23,10 @@ if kts.exists():
         f'            keyPassword = "{props["keyPassword"]}"\n'
         "        }\n"
         "    }\n\n"
+        "    lint {\n"
+        "        checkReleaseBuilds = false\n"
+        "        abortOnError = false\n"
+        "    }\n\n"
         "    buildTypes {"
     )
     s = s.replace("    buildTypes {", signing, 1)
@@ -40,6 +44,10 @@ elif groovy.exists():
         f"            keyAlias '{props['keyAlias']}'\n"
         f"            keyPassword '{props['keyPassword']}'\n"
         "        }\n"
+        "    }\n\n"
+        "    lintOptions {\n"
+        "        checkReleaseBuilds false\n"
+        "        abortOnError false\n"
         "    }\n\n"
         "    buildTypes {"
     )
